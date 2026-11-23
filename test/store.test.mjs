@@ -143,6 +143,26 @@ const settings = store.getSettings()
 assert(settings.recall === false, 'recall persists')
 assert(settings.reflux.lastRunAt === '2026-11-06T10:00:00.000Z' && settings.reflux.lastSummary === 'ok', 'reflux summary persists')
 
+/* Scheduled-task protocol is opt-in, and its fields are validated on write. */
+const fresh = store.getSettings().schedule
+assert(fresh.enabled === false, 'schedule defaults to off')
+assert(fresh.marker === '定时任务' && fresh.whenMissing === 'ask', 'schedule defaults are a marker and ask')
+assert(fresh.digestTime === '12:05' && fresh.busyHours === '' && fresh.note === '', 'schedule starts without a pinned time')
+await store.updateSettings({ schedule: { enabled: true, marker: ' 每天提醒 ', whenMissing: 'idle', busyHours: '工作日 9-12 忙', digestTime: '07:30', note: '一句话回报' } })
+const tuned = store.getSettings().schedule
+assert(tuned.enabled === true && tuned.marker === '每天提醒' && tuned.whenMissing === 'idle', 'schedule patch persists')
+assert(tuned.busyHours === '工作日 9-12 忙' && tuned.digestTime === '07:30' && tuned.note === '一句话回报', 'schedule free-text persists')
+await store.updateSettings({ schedule: { whenMissing: 'whenever', digestTime: '99:99', marker: '   ' } })
+const repaired = store.getSettings().schedule
+assert(repaired.whenMissing === 'ask', 'unknown whenMissing falls back to ask')
+assert(repaired.digestTime === '12:05', 'invalid clock falls back to the default')
+assert(repaired.marker === '定时任务', 'blank marker falls back to the default word')
+assert(repaired.enabled === true && repaired.busyHours === '工作日 9-12 忙', 'a partial patch keeps the other schedule fields')
+await store.updateSettings({ schedule: { enabled: false } })
+assert(store.getSettings().schedule.enabled === false, 'schedule can be switched back off')
+const persistedSettings = JSON.parse(await readFile(file, 'utf8'))
+assert(persistedSettings.settings.schedule.enabled === false, 'schedule is written to disk')
+
 assert((await store.remove(b.id)) === true, 'remove returns true')
 assert((await store.remove('missing')) === false, 'remove unknown returns false')
 assert(store.count() === 4, 'count after remove')

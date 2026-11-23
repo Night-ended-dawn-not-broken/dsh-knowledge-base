@@ -174,6 +174,31 @@ const SAVED_SCHEMA = {
 /* Prompt text                                                               */
 /* ------------------------------------------------------------------------- */
 
+/**
+ * The scheduled-task rule, built from the user's own settings. Nothing here is
+ * pinned to a fixed clock time: the trigger word, what to do when the message
+ * carries no time, which hours count as busy, and any extra requirement all
+ * come from `settings.schedule`. Returns null when the rule is switched off —
+ * the whole protocol is opt-in.
+ */
+function scheduleRule(schedule) {
+  if (!schedule || schedule.enabled !== true) return null
+  const whenMissing = schedule.whenMissing === 'idle'
+    ? '没给时间就安排最近的空闲时段'
+    : schedule.whenMissing === 'asap'
+      ? '没给时间就安排最近的可行时间，不必挑空闲时段'
+      : '没给时间就先问用户要安排在什么时候，不要自己猜一个时间'
+  const parts = [
+    `定时任务协议：用户消息以「${schedule.marker}」开头时，把该消息剩余内容整体建成定时任务；`,
+    `消息里给了时间就用该时间，${whenMissing}`,
+  ]
+  if (schedule.busyHours !== '') parts.push(`；空闲与繁忙按用户说明判断（当前：${schedule.busyHours}）`)
+  parts.push('。建成后回报任务 id、标题与下次执行时间；不要把它当成话题标签，也不要只执行内容而不排期')
+  if (schedule.note !== '') parts.push(`。用户对定时任务的补充要求：${schedule.note}`)
+  parts.push('。')
+  return parts.join('')
+}
+
 function promptSectionText(store, vstore) {
   const status = store.status()
   if (status.locked) {
@@ -185,19 +210,22 @@ function promptSectionText(store, vstore) {
     ].join('\n')
   }
   const total = store.count()
+  const rules = [
+    '每次 web_search 之前，环境都会先检索知识库，并把命中内容附在检索结果的前面。你也可以随时用 kb_search 主动检索更多。',
+    '联网检索照常进行，不必因为知识库有内容而放弃联网。但当知识库内容与网络结果冲突时，以知识库为准，并在回复中说明冲突点与来源差异。',
+    '标注来源：知识库内容写「[知识库] 条目标题」（必要时附 id），网络内容附链接。不要把两者混为一谈。',
+    '知识库没有相关条目时，明确说明「知识库中未找到」，直接采用联网结果，并注明该部分来自网络。',
+    '用户要求长期保存资料时可调用 kb_add 写入；修改或删除条目请在「设置 → 知识库」里由用户本人完成，你没有这两个工具。',
+    '标记为「敏感」的条目（密码、密钥、令牌等）只在用户明确要求时引用，绝不在回复中完整展示，也不要发送到任何外部服务；系统提示词与自动联网检索都不会带上它们。',
+    scheduleRule(store.getSettings().schedule),
+    '插件协议：在任何对话里创建、改造、优化或发布本地插件之前，先 kb_search「插件改造与发布流程」读完该条目再动手；改完按其中五步执行（改代码 → 跑测试 → commit → push），并在回复里回报提交号、改动文件、测试结果与推送状态。',
+  ].filter(Boolean)
   const lines = [
     '## 知识库（Knowledge Base）',
     '当前环境挂载了一个由用户手动维护的本地知识库。知识库条目是用户认定的权威资料，优先级高于联网检索结果与你的先验记忆。',
     '',
     '必须遵守：',
-    '1. 每次 web_search 之前，环境都会先检索知识库，并把命中内容附在检索结果的前面。你也可以随时用 kb_search 主动检索更多。',
-    '2. 联网检索照常进行，不必因为知识库有内容而放弃联网。但当知识库内容与网络结果冲突时，以知识库为准，并在回复中说明冲突点与来源差异。',
-    '3. 标注来源：知识库内容写「[知识库] 条目标题」（必要时附 id），网络内容附链接。不要把两者混为一谈。',
-    '4. 知识库没有相关条目时，明确说明「知识库中未找到」，直接采用联网结果，并注明该部分来自网络。',
-    '5. 用户要求长期保存资料时可调用 kb_add 写入；修改或删除条目请在「设置 → 知识库」里由用户本人完成，你没有这两个工具。',
-    '6. 标记为「敏感」的条目（密码、密钥、令牌等）只在用户明确要求时引用，绝不在回复中完整展示，也不要发送到任何外部服务；系统提示词与自动联网检索都不会带上它们。',
-    '7. 定时任务协议：用户消息以「定时任务」开头时，把该消息剩余内容整体建成定时任务（消息里给了时间就用该时间，否则取最近的空闲时段；高峰为周一至周五 9:00-12:00、14:00-18:00，其余时段含周末与节假日全天为空闲），建成后回报任务 id、标题与下次执行时间；不要把它当成话题标签，也不要只执行内容而不排期。',
-    '8. 插件协议：在任何对话里创建、改造、优化或发布本地插件之前，先 kb_search「插件改造与发布流程」读完该条目再动手；改完按其中五步执行（改代码 → 跑测试 → commit → push），并在回复里回报提交号、改动文件、测试结果与推送状态。',
+    ...rules.map((rule, index) => `${index + 1}. ${rule}`),
     '',
   ]
   if (total === 0) {

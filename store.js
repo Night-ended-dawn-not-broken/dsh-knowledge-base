@@ -42,6 +42,43 @@ const KEY_BYTES = 32
 const SALT_BYTES = 16
 const IV_BYTES = 12
 
+/* ------------------------------------------------------------------------- */
+/* Scheduled-task protocol (prompt rule, opt-in)                             */
+/* ------------------------------------------------------------------------- */
+
+const SCHEDULE_DEFAULT_MARKER = '定时任务'
+const SCHEDULE_DEFAULT_TIME = '12:05'
+const MAX_SCHEDULE_MARKER = 40
+const MAX_SCHEDULE_HOURS = 120
+const MAX_SCHEDULE_NOTE = 500
+
+/** What the model should do when a scheduled-task message carries no time. */
+const SCHEDULE_WHEN = new Set(['ask', 'idle', 'asap'])
+
+/** `HH:MM`, 24-hour clock. Anything else falls back to the default. */
+const CLOCK_RE = /^([01]?\d|2[0-3]):[0-5]\d$/
+
+/**
+ * The scheduled-task settings: whether the prompt carries the rule at all, the
+ * trigger word, the policy for a missing time, and the digest time the reflux
+ * copy shows. Nothing here pins the user to one fixed clock time — `busyHours`
+ * is free text and `digestTime` only labels the daily-digest hint.
+ */
+export function normalizeSchedule(value) {
+  const raw = value === null || typeof value !== 'object' ? {} : value
+  const marker = text(raw.marker).slice(0, MAX_SCHEDULE_MARKER)
+  const clock = text(raw.digestTime)
+  return {
+    enabled: raw.enabled === true,
+    marker: marker === '' ? SCHEDULE_DEFAULT_MARKER : marker,
+    whenMissing: SCHEDULE_WHEN.has(raw.whenMissing) ? raw.whenMissing : 'ask',
+    busyHours: text(raw.busyHours).slice(0, MAX_SCHEDULE_HOURS),
+    // Padded to HH:MM so a hand-written 9:05 still fits the browser's time input.
+    digestTime: CLOCK_RE.test(clock) ? clock.padStart(5, '0') : SCHEDULE_DEFAULT_TIME,
+    note: text(raw.note).slice(0, MAX_SCHEDULE_NOTE),
+  }
+}
+
 /** Anything that looks like a credential is hidden from prompts by default. */
 const SECRET_PATTERN =
   /(密码|口令|密钥|私钥|令牌|验证码|恢复码|secret|passw(?:or)?d|api[_-]?key|access[_-]?key|token)/iu
@@ -194,6 +231,7 @@ function emptyState() {
       recall: true,
       reflux: { lastRunAt: null, lastSummary: '' },
       search: { misses: 0, lastMissAt: null, lastMissQuery: '' },
+      schedule: normalizeSchedule({}),
     },
     entries: [],
   }
@@ -240,6 +278,7 @@ function normalizeState(input) {
       if (typeof settings.search.lastMissAt === 'string') state.settings.search.lastMissAt = settings.search.lastMissAt
       if (typeof settings.search.lastMissQuery === 'string') state.settings.search.lastMissQuery = settings.search.lastMissQuery
     }
+    state.settings.schedule = normalizeSchedule(settings.schedule)
   }
   if (Array.isArray(input.entries)) {
     for (const raw of input.entries) {
@@ -507,7 +546,12 @@ export function createStore(options = {}) {
 
     getSettings() {
       if (encrypted && !unlocked) {
-        return { recall: true, reflux: { lastRunAt: null, lastSummary: '' }, search: { misses: 0, lastMissAt: null, lastMissQuery: '' } }
+        return {
+          recall: true,
+          reflux: { lastRunAt: null, lastSummary: '' },
+          search: { misses: 0, lastMissAt: null, lastMissQuery: '' },
+          schedule: normalizeSchedule({}),
+        }
       }
       return clone(state.settings)
     },
@@ -520,6 +564,9 @@ export function createStore(options = {}) {
           const reflux = patch.reflux
           if (typeof reflux.lastRunAt === 'string') state.settings.reflux.lastRunAt = reflux.lastRunAt
           if (typeof reflux.lastSummary === 'string') state.settings.reflux.lastSummary = reflux.lastSummary
+        }
+        if (patch.schedule !== null && typeof patch.schedule === 'object') {
+          state.settings.schedule = normalizeSchedule({ ...state.settings.schedule, ...patch.schedule })
         }
       }
       await persist()

@@ -162,6 +162,27 @@ assert(prompt.includes('退款政策'), 'prompt index lists the confirmed entry'
 assert(prompt.includes('敏感内容已隐藏'), 'prompt index masks the sensitive entry')
 assert(!prompt.includes('Passw0rd'), 'prompt carries no password')
 
+/* --- scheduled-task protocol is opt-in and carries no fixed clock time --- */
+assert(!prompt.includes('定时任务协议'), 'the schedule rule stays out of the prompt while disabled')
+assert(prompt.includes('7. 插件协议'), 'the plugin protocol takes slot 7 when the schedule rule is off')
+assert(!prompt.includes('9:00-12:00'), 'no hardcoded busy window reaches the prompt')
+
+await callRoute('/settings', { schedule: { enabled: true, marker: '排程', whenMissing: 'idle', busyHours: '周一至周五 9 到 12 忙' } }, 200)
+const onPrompt = sections[0].text()
+assert(onPrompt.includes('7. 定时任务协议：用户消息以「排程」开头'), 'enabled schedule rule gets its own numbered slot')
+assert(onPrompt.includes('8. 插件协议'), 'rule numbering shifts once the schedule rule is added')
+assert(onPrompt.includes('安排最近的空闲时段'), 'whenMissing=idle is rendered')
+assert(onPrompt.includes('周一至周五 9 到 12 忙'), 'the user-written busy window is carried verbatim')
+
+await callRoute('/settings', { schedule: { marker: '定时任务', whenMissing: 'ask', busyHours: '', note: '建成后只回报一行' } }, 200)
+const askPrompt = sections[0].text()
+assert(askPrompt.includes('先问用户要安排在什么时候'), 'whenMissing=ask tells the model not to guess a time')
+assert(!askPrompt.includes('空闲与繁忙按用户说明判断'), 'an empty busy window adds nothing to the prompt')
+assert(askPrompt.includes('建成后只回报一行'), 'the free-text note is appended')
+
+await callRoute('/settings', { schedule: { enabled: false } }, 200)
+assert(!sections[0].text().includes('定时任务协议'), 'switching the schedule rule off removes it again')
+
 /* --- tools --------------------------------------------------------------- */
 const search = await tools.get('kb_search').execute({ query: '退款' }, { agent: { id: 's1' } })
 assert(search.count === 1 && search.results[0].id === 'kb-test-1', 'kb_search returns the entry')

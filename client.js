@@ -66,6 +66,24 @@ window.__ModuleLoader__.load({
       'editor.hint': 'Ctrl / ⌘ + Enter 保存',
       'settings.recall': '联网检索时自动带上知识库',
       'settings.recallHint': '每次联网检索前先查知识库，把命中内容附在结果前面；两者冲突时以知识库为准。联网检索本身照常进行。',
+      'settings.schedule': '定时任务协议',
+      'settings.scheduleHint': '默认关闭。开启后系统提示词才会带上一条定时任务约定：用户消息以触发词开头时建成定时任务，而不是当成话题标签。时间由用户自己指定，不锁定固定钟点。',
+      'settings.scheduleMarker': '触发词',
+      'settings.scheduleMarkerPlaceholder': '默认「定时任务」',
+      'settings.scheduleWhen': '消息里没给时间时',
+      'settings.scheduleWhen.ask': '先问用户，不自己猜时间',
+      'settings.scheduleWhen.idle': '安排最近的空闲时段',
+      'settings.scheduleWhen.asap': '安排最近的可行时间',
+      'settings.scheduleBusy': '空闲/繁忙说明（可选）',
+      'settings.scheduleBusyPlaceholder': '例如：周一至周五 9:00-12:00、14:00-18:00 为繁忙；其余时段与周末为空闲',
+      'settings.scheduleBusyHint': '留空则不写进提示词，模型按常识判断。',
+      'settings.scheduleNote': '补充要求（可选）',
+      'settings.scheduleNotePlaceholder': '例如：建成后用一句话回报，不要长篇解释',
+      'settings.digestTime': '每日整理时间',
+      'settings.digestTimeHint': '只用于「对话回流」那行说明的文字，改成你实际排期的时间点即可。',
+      'settings.save': '保存定时任务设置',
+      'settings.saving': '保存中…',
+      'settings.scheduleSaveHint': '关闭时系统提示词里不会出现这条规则；改动需点「保存」才生效。',
       'lock.title': '知识库已锁定',
       'lock.hint': '输入访问口令解锁。口令只用于本次运行，不会写入磁盘。',
       'lock.passphrase': '访问口令',
@@ -134,7 +152,7 @@ window.__ModuleLoader__.load({
       'reflux.reasonConfirm': '确认项',
       'reflux.reasonChange': '更改项',
       'reflux.title': '对话回流',
-      'reflux.hint': '每天 12:05 由自动化任务整理上一次整理以来的对话，提炼成知识点待确认；确认后才参与检索。',
+      'reflux.hint': '每天 {time} 由自动化任务整理上一次整理以来的对话，提炼成知识点待确认；确认后才参与检索。时间点可在上方「定时任务协议」里改。',
       'reflux.never': '尚未回流',
       'reflux.lastRun': '上次回流：{time}',
       'reflux.attempt': '最近一次尝试：{time}',
@@ -201,6 +219,26 @@ window.__ModuleLoader__.load({
       'settings.recall': 'Attach the knowledge base to web searches',
       'settings.recallHint':
         'Each web search first checks the knowledge base and puts its matches in front of the result; the knowledge base wins on conflict. The web search itself always runs.',
+      'settings.schedule': 'Scheduled-task protocol',
+      'settings.scheduleHint':
+        'Off by default. Only when enabled does the system prompt carry the scheduled-task rule: a message opening with the trigger word becomes a scheduled task instead of a topic. The user names the time — nothing is pinned to a fixed clock hour.',
+      'settings.scheduleMarker': 'Trigger word',
+      'settings.scheduleMarkerPlaceholder': 'Default: 定时任务',
+      'settings.scheduleWhen': 'When the message carries no time',
+      'settings.scheduleWhen.ask': 'ask the user, never guess',
+      'settings.scheduleWhen.idle': 'pick the nearest free slot',
+      'settings.scheduleWhen.asap': 'pick the soonest workable time',
+      'settings.scheduleBusy': 'Free / busy windows (optional)',
+      'settings.scheduleBusyPlaceholder': 'e.g. Mon-Fri 09:00-12:00 and 14:00-18:00 busy; everything else free',
+      'settings.scheduleBusyHint': 'Left empty, the prompt says nothing and the model uses common sense.',
+      'settings.scheduleNote': 'Extra requirements (optional)',
+      'settings.scheduleNotePlaceholder': 'e.g. report in one line, no long explanation',
+      'settings.digestTime': 'Daily digest time',
+      'settings.digestTimeHint': 'Only labels the reflux line below — set it to the time you actually schedule.',
+      'settings.save': 'Save schedule settings',
+      'settings.saving': 'Saving…',
+      'settings.scheduleSaveHint':
+        'While switched off, the system prompt carries no such rule. Edits only take effect after you save.',
       'lock.title': 'Knowledge base is locked',
       'lock.hint': 'Enter the access passphrase. It is used for this run only and never written to disk.',
       'lock.passphrase': 'Access passphrase',
@@ -273,7 +311,7 @@ window.__ModuleLoader__.load({
       'reflux.reasonChange': 'Change',
       'reflux.title': 'Conversation reflux',
       'reflux.hint':
-        'At the end of every turn, the session is condensed into one entry awaiting review; only confirmed entries are searchable.',
+        'Every turn is cached as-is; a daily task at {time} condenses the conversations since the last run into knowledge points awaiting review — only confirmed ones are searchable. Change the time under “Schedule rule” above.',
       'reflux.never': 'Never run',
       'reflux.lastRun': 'Last reflux: {time}',
       'reflux.attempt': 'Last attempt: {time}',
@@ -327,6 +365,20 @@ window.__ModuleLoader__.load({
       }
     }
 
+    function normalizeSchedule(value) {
+      const source = value ?? {}
+      const marker = typeof source.marker === 'string' ? source.marker.trim() : ''
+      const clock = typeof source.digestTime === 'string' ? source.digestTime.trim() : ''
+      return {
+        enabled: source.enabled === true,
+        marker: marker === '' ? '定时任务' : marker.slice(0, 40),
+        whenMissing: ['ask', 'idle', 'asap'].includes(source.whenMissing) ? source.whenMissing : 'ask',
+        busyHours: typeof source.busyHours === 'string' ? source.busyHours.slice(0, 120) : '',
+        digestTime: /^([01]?\d|2[0-3]):[0-5]\d$/.test(clock) ? clock.padStart(5, '0') : '12:05',
+        note: typeof source.note === 'string' ? source.note.slice(0, 500) : '',
+      }
+    }
+
     function normalizeSettings(value) {
       const source = value ?? {}
       const reflux = source.reflux ?? {}
@@ -336,6 +388,7 @@ window.__ModuleLoader__.load({
           lastRunAt: typeof reflux.lastRunAt === 'string' ? reflux.lastRunAt : null,
           lastSummary: typeof reflux.lastSummary === 'string' ? reflux.lastSummary : '',
         },
+        schedule: normalizeSchedule(source.schedule),
       }
     }
 
@@ -761,6 +814,25 @@ window.__ModuleLoader__.load({
       .kb-section-title { flex: 1; font-size: 12px; font-weight: 600; }
       .kb-row-pending { background: var(--dsw-alias-bg-layer-1); }
       .kb-reflux { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+      /* The scheduled-task rule is opt-in; its fields only show when enabled. */
+      .kb-schedule { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
+      .kb-schedule-fields { display: flex; flex-direction: column; gap: 10px; }
+      .kb-schedule-actions { display: flex; align-items: center; gap: 8px; }
+      .kb-select {
+        height: 30px;
+        padding: 0 8px;
+        width: 100%;
+        border: 1px solid var(--dsw-alias-border-l1);
+        border-radius: 7px;
+        background: var(--dsw-alias-bg-layer-1);
+        color: var(--dsw-alias-label-primary);
+        font-family: inherit;
+        font-size: 13px;
+        outline: none;
+      }
+      .kb-select:focus { border-color: var(--dsw-alias-brand-primary); }
+      .kb-schedule .kb-textarea { min-height: 54px; }
+      .kb-schedule-off { font-size: 11px; line-height: 17px; color: var(--dsw-alias-label-secondary); }
       .kb-reflux-meta { display: flex; align-items: center; gap: 10px; }
       .kb-reflux-when {
         flex: 1;
@@ -1078,7 +1150,13 @@ window.__ModuleLoader__.load({
       const [error, setError] = useState('')
       const [notice, setNotice] = useState('')
       const [query, setQuery] = useState('')
-      const [settings, setSettings] = useState({ recall: true, reflux: { lastRunAt: null, lastSummary: '' } })
+      const [settings, setSettings] = useState(() => ({
+        recall: true,
+        reflux: { lastRunAt: null, lastSummary: '' },
+        schedule: normalizeSchedule({}),
+      }))
+      /** Local edits of the scheduled-task rule; null means "show what the server has". */
+      const [scheduleDraft, setScheduleDraft] = useState(null)
       const [editor, setEditor] = useState(null)
       const [armed, setArmed] = useState('')
       const [busy, setBusy] = useState(false)
@@ -1089,6 +1167,7 @@ window.__ModuleLoader__.load({
       const [search, setSearch] = useState({ misses: 0, lastMissAt: null, lastMissQuery: '' })
       const [sensitive, setSensitive] = useState(0)
       const [refluxBusy, setRefluxBusy] = useState(false)
+      const [scheduleBusy, setScheduleBusy] = useState(false)
       const [status, setStatus] = useState({ locked: false, encrypted: false, total: 0 })
       const [unlockInput, setUnlockInput] = useState('')
       const [unlockError, setUnlockError] = useState('')
@@ -1139,7 +1218,11 @@ window.__ModuleLoader__.load({
           if (data.index) setIndex(data.index)
           if (data.search) setSearch(data.search)
           setSensitive(Number(data.sensitive ?? 0))
-          if (data.settings) setSettings(normalizeSettings(data.settings))
+          if (data.settings) {
+            setSettings(normalizeSettings(data.settings))
+            // A reload means the server is right again: drop unsaved local edits.
+            setScheduleDraft(null)
+          }
         } catch (failure) {
           if (!alive.current) return
           setError(`${t('error.load')}：${failure?.message ?? failure}`)
@@ -1286,10 +1369,38 @@ window.__ModuleLoader__.load({
         try {
           const data = await post('/settings', patch)
           if (alive.current) setSettings(normalizeSettings(data.settings))
+          // Callers that keep a local draft need to know the server refused.
+          return true
         } catch (failure) {
-          if (!alive.current) return
+          if (!alive.current) return false
           setSettings(previous)
           setError(`${t('error.settings')}：${failure?.message ?? failure}`)
+          return false
+        }
+      }
+
+      /**
+       * The schedule fields are a draft: text inputs must not round-trip to the
+       * server on every keystroke, so they persist only when the user saves.
+       */
+      const schedule = settings.schedule ?? normalizeSchedule({})
+      const draft = scheduleDraft ?? schedule
+      /** Raw local edits: normalising per keystroke would fight the user's typing. */
+      const editSchedule = (patch) => setScheduleDraft({ ...draft, ...patch })
+
+      const saveSchedule = async () => {
+        if (scheduleBusy === true) return
+        setScheduleBusy(true)
+        try {
+          // Only drop the draft when the server accepted it; a refused write keeps
+          // the user's edits on screen so they can fix and retry.
+          const ok = await changeSettings({ schedule: normalizeSchedule(draft) })
+          if (alive.current && ok === true) {
+            setScheduleDraft(null)
+            flash(t('notice.saved'))
+          }
+        } finally {
+          if (alive.current) setScheduleBusy(false)
         }
       }
 
@@ -1950,10 +2061,114 @@ window.__ModuleLoader__.load({
               h('span', { key: 'h', className: 'kb-switch-hint' }, t('settings.recallHint')),
             ]),
           ]),
+          h('div', { key: 'schedule', className: 'kb-reflux' }, [
+            h('label', { key: 'sw', className: 'kb-switch' }, [
+              h('input', {
+                type: 'checkbox',
+                className: 'kb-switch-input',
+                checked: draft.enabled === true,
+                onChange: (event) => editSchedule({ enabled: event.target.checked }),
+              }),
+              h('span', { key: 'track', className: 'kb-switch-track', 'aria-hidden': true }, [
+                h('span', { key: 'thumb', className: 'kb-switch-thumb' }),
+              ]),
+              h('span', { key: 'text', className: 'kb-switch-text' }, [
+                h('span', { key: 't', className: 'kb-switch-title' }, t('settings.schedule')),
+                h('span', { key: 'h', className: 'kb-switch-hint' }, t('settings.scheduleHint')),
+              ]),
+            ]),
+            draft.enabled === true
+              ? h('div', { key: 'fields', className: 'kb-schedule' }, [
+                  h('div', { key: 'row1', className: 'kb-grid2' }, [
+                    h(
+                      Field,
+                      { key: 'marker', label: t('settings.scheduleMarker') },
+                      h('input', {
+                        className: 'kb-input',
+                        value: draft.marker,
+                        placeholder: t('settings.scheduleMarkerPlaceholder'),
+                        maxLength: 40,
+                        onChange: (event) => editSchedule({ marker: event.target.value }),
+                      }),
+                    ),
+                    h(
+                      Field,
+                      { key: 'when', label: t('settings.scheduleWhen') },
+                      h(
+                        'select',
+                        {
+                          className: 'kb-select',
+                          value: draft.whenMissing,
+                          onChange: (event) => editSchedule({ whenMissing: event.target.value }),
+                        },
+                        ['ask', 'idle', 'asap'].map((option) =>
+                          h('option', { key: option, value: option }, t(`settings.scheduleWhen.${option}`)),
+                        ),
+                      ),
+                    ),
+                  ]),
+                  h('div', { key: 'row2', className: 'kb-grid2' }, [
+                    h(
+                      Field,
+                      { key: 'digest', label: t('settings.digestTime') },
+                      h('input', {
+                        className: 'kb-input',
+                        value: draft.digestTime,
+                        type: 'time',
+                        onChange: (event) => editSchedule({ digestTime: event.target.value }),
+                      }),
+                      h('span', { key: 'h', className: 'kb-schedule-off' }, t('settings.digestTimeHint')),
+                    ),
+                  ]),
+                  h(
+                    Field,
+                    { key: 'busy', label: t('settings.scheduleBusy') },
+                    h('input', {
+                      className: 'kb-input',
+                      value: draft.busyHours,
+                      placeholder: t('settings.scheduleBusyPlaceholder'),
+                      maxLength: 120,
+                      onChange: (event) => editSchedule({ busyHours: event.target.value }),
+                    }),
+                    h('span', { key: 'h', className: 'kb-schedule-off' }, t('settings.scheduleBusyHint')),
+                  ),
+                  h(
+                    Field,
+                    { key: 'note', label: t('settings.scheduleNote') },
+                    h('textarea', {
+                      className: 'kb-textarea',
+                      value: draft.note,
+                      placeholder: t('settings.scheduleNotePlaceholder'),
+                      maxLength: 500,
+                      onChange: (event) => editSchedule({ note: event.target.value }),
+                    }),
+                  ),
+                ])
+              : null,
+            /* Rendered outside the conditional block: switching the rule off
+               must still be saveable, otherwise the draft can never be cleared. */
+            h('div', { key: 'actions', className: 'kb-schedule-actions' }, [
+              scheduleDraft !== null
+                ? h(Button, { key: 'reset', onClick: () => setScheduleDraft(null) }, t('editor.cancel'))
+                : null,
+              h(
+                Button,
+                { key: 'save', primary: true, onClick: saveSchedule, disabled: scheduleBusy === true },
+                scheduleBusy === true ? t('settings.saving') : t('settings.save'),
+              ),
+              schedule.enabled === true && scheduleDraft === null
+                ? null
+                : h('span', { key: 'h', className: 'kb-schedule-off' }, t('settings.scheduleSaveHint')),
+            ]),
+          ]),
           h('div', { key: 'reflux', className: 'kb-reflux' }, [
             h('div', { key: 'text', className: 'kb-switch-text' }, [
               h('span', { key: 't', className: 'kb-switch-title' }, t('reflux.title')),
-              h('span', { key: 'h', className: 'kb-switch-hint' }, t('reflux.hint')),
+              h(
+                'span',
+                { key: 'h', className: 'kb-switch-hint' },
+                fill(t('reflux.hint'), { time: schedule.digestTime }),
+              ),
             ]),
             h('div', { key: 'meta', className: 'kb-reflux-meta' }, [
               h('span', { key: 'when', className: 'kb-reflux-when' }, refluxStatusText()),
