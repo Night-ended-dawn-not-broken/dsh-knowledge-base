@@ -107,10 +107,17 @@ export function idfOf(chunks, df) {
 /* ------------------------------------------------------------------------- */
 
 /**
- * Split one document into ~500-character chunks.
+ * Split one document into chunks that keep its structure.
  *
- * Paragraph boundaries win over a hard cut; a paragraph longer than the chunk
- * size is cut every CHUNK_STRIDE characters so successive chunks overlap.
+ * Markdown documents are cut on heading boundaries (an H2/H3 starts a new
+ * section) and every chunk is prefixed with its heading, so a chunk about
+ * "投放列表" carries those words. Tables are kept whole instead of being sliced
+ * by length, because a table split mid-row loses both its header and its
+ * meaning — that was the measured cause of wrong top-1 hits.
+ *
+ * Documents without headings fall back to paragraph packing: a boundary wins
+ * over a hard cut, and an over-long paragraph is cut every CHUNK_STRIDE
+ * characters so successive chunks overlap.
  *
  * @param {string} text
  * @returns {string[]}
@@ -118,32 +125,128 @@ export function idfOf(chunks, df) {
 export function chunkText(text) {
   const body = String(text ?? '').replace(/\r\n?/gu, '\n').trim()
   if (body === '') return []
-  const blocks = []
-  for (const raw of body.split(/\n\s*\n/u)) {
-    const block = raw.trim()
-    if (block === '') continue
-    if (block.length <= CHUNK_CHARS * 1.2) {
-      blocks.push(block)
+  const sections = splitSections(body)
+  const structured = sections.some((section) => section.heading !== '')
+  const chunks = []
+  for (const section of sections) {
+    const prefix = section.heading
+    if (!structured) {
+      chunks.push(...packText(section.blocks.filter((block) => !block.isTable), '', CHUNK_CHARS))
+      for (const block of section.blocks.filter((entry) => entry.isTable)) {
+        chunks.push(...packText([block], '', CHUNK_CHARS))
+      }
       continue
     }
-    for (let i = 0; i < block.length; i += CHUNK_STRIDE) blocks.push(block.slice(i, i + CHUNK_CHARS))
+    const textBlocks = section.blocks.filter((block) => !block.isTable)
+    const tableBlocks = section.blocks.filter((block) => block.isTable)
+    chunks.push(...packText(textBlocks, prefix, CHUNK_CHARS))
+    for (const table of tableBlocks) chunks.push(...packTable(table.text, prefix))
   }
+  return chunks.map((chunk) => chunk.trim()).filter((chunk) => chunk.length >= 12)
+}
+
+/** Group lines into sections keyed by their markdown heading. */
+function splitSections(body) {
+  const sections = []
+  let current = { heading: '', blocks: [] }
+  let paragraph = []
+  let table = []
+  const flushParagraph = () => {
+    const text = paragraph.join('\n').trim()
+    paragraph = []
+    if (text !== '') current.blocks.push({ text, isTable: false })
+  }
+  const flushTable = () => {
+    if (table.length > 0) {
+      current.blocks.push({ text: table.join('\n'), isTable: true })
+      table = []
+    }
+  }
+  const flushSection = () => {
+    flushParagraph()
+    flushTable()
+    if (current.blocks.length > 0) sections.push(current)
+    current = { heading: '', blocks: [] }
+  }
+  for (const line of body.split('\n')) {
+    if (/^\s{0,3}#{1,6}\s+/u.test(line)) {
+      flushSection()
+      current.heading = line.trim()
+      continue
+    }
+    if (/^\s*\|/u.test(line)) {
+      flushParagraph()
+      table.push(line)
+      continue
+    }
+    flushTable()
+    if (line.trim() === '') {
+      flushParagraph()
+      continue
+    }
+    paragraph.push(line)
+  }
+  flushSection()
+  if (sections.length === 0) sections.push({ heading: '', blocks: [{ text: body, isTable: false }] })
+  return sections
+}
+
+/**
+ * Pack text blocks into chunks of at most `limit` characters, prefixing each
+ * chunk with the section heading.
+ */
+function packText(blocks, prefix, limit) {
   const chunks = []
   let current = ''
-  for (const block of blocks) {
-    if (current === '') {
-      current = block
-      continue
-    }
-    if (current.length + block.length + 1 <= CHUNK_CHARS) {
-      current = `${current}\n${block}`
-      continue
-    }
-    chunks.push(current)
-    current = block
+  const emit = () => {
+    if (current !== '') chunks.push(prefix === '' ? current : `${prefix}\n${current}`)
+    current = ''
   }
-  if (current !== '') chunks.push(current)
-  return chunks.filter((chunk) => chunk.trim().length >= 12)
+  for (const block of blocks) {
+    let text = block.text
+    while (text.length > limit) {
+      emit()
+      chunks.push(prefix === '' ? text.slice(0, limit) : `${prefix}\n${text.slice(0, limit)}`)
+      text = text.slice(CHUNK_STRIDE)
+    }
+    if (text === '') continue
+    if (current === '') {
+      current = text
+      continue
+    }
+    if (current.length + text.length + 1 <= limit) {
+      current = `${current}\n${text}`
+      continue
+    }
+    emit()
+    current = text
+  }
+  emit()
+  return chunks
+}
+
+/**
+ * Emit one table chunk, or several when the table alone exceeds the soft cap —
+ * in that case the header row is repeated at the top of every piece.
+ */
+function packTable(text, prefix) {
+  const hardLimit = CHUNK_CHARS * 3
+  if (text.length <= hardLimit) return [prefix === '' ? text : `${prefix}\n${text}`]
+  const rows = text.split('\n')
+  const header = rows.slice(0, 2)
+  const chunks = []
+  let piece = [...header]
+  const push = () => {
+    const body = piece.join('\n')
+    chunks.push(prefix === '' ? body : `${prefix}\n${body}`)
+    piece = [...header]
+  }
+  for (const row of rows.slice(2)) {
+    if ([...piece, row].join('\n').length > CHUNK_CHARS) push()
+    piece.push(row)
+  }
+  if (piece.length > header.length) push()
+  return chunks
 }
 
 /* ------------------------------------------------------------------------- */

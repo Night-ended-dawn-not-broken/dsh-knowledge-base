@@ -40,9 +40,31 @@ const chunks = chunkText(long)
 assert(chunks.length > 1, 'long paragraph is split')
 assert(chunks[0].length <= 600, 'chunk length bounded')
 const paragraphs = chunkText('# 标题\n\n第一段内容比较短。\n\n第二段内容也比较短。')
-assert(paragraphs.length === 1, 'short paragraphs merge into one chunk')
-assert(paragraphs[0].includes('标题'), 'heading kept')
+assert(paragraphs.length === 1, 'short blocks under one heading merge into one chunk')
+assert(paragraphs[0].includes('标题'), 'heading kept as the chunk prefix')
 assert(chunkText('   ').length === 0, 'blank document yields no chunk')
+
+// Markdown structure: each section keeps its own heading, tables stay whole.
+const sections = chunkText(
+  ['## 用户身份', '', 'GET /users/me 返回 Token 绑定的用户。', '', '## 投放列表', '', 'GET /delivery/article 支持渠道筛选。'].join('\n'),
+)
+assert(sections.length === 2, 'each heading starts its own chunk')
+assert(sections[0].startsWith('## 用户身份') && sections[1].startsWith('## 投放列表'), 'chunks carry their own heading')
+
+const rows = Array.from({ length: 40 }, (_, i) => `| 字段${i} | string | 说明${i} |`)
+const tableDoc = ['### 参数表', '', '| 字段 | 类型 | 说明 |', '| --- | --- | --- |', ...rows].join('\n')
+const tableChunks = chunkText(tableDoc)
+assert(tableChunks.length === 1, 'a 40-row table stays in one chunk')
+assert(tableChunks[0].startsWith('### 参数表'), 'table chunk keeps its heading')
+assert(tableChunks[0].includes('字段39'), 'the last table row is present')
+
+const bigRows = Array.from({ length: 400 }, (_, i) => `| 字段${i} | string | 说明${i} |`)
+const bigTable = ['### 大表', '', '| 字段 | 类型 | 说明 |', '| --- | --- | --- |', ...bigRows].join('\n')
+const bigChunks = chunkText(bigTable)
+assert(bigChunks.length > 1, 'an oversized table is split')
+assert(bigChunks.every((chunk) => chunk.includes('| 字段 | 类型 | 说明 |')), 'every table piece repeats the header')
+
+assert(chunkText('裸文本一段\n\n裸文本二段').every((chunk) => !chunk.startsWith('#')), 'plain text adds no heading prefix')
 
 /* ----- signed dictionary search ----------------------------------------- */
 
