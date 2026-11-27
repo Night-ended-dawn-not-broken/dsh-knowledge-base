@@ -147,9 +147,12 @@ const ctx = {
 apply(ctx)
 
 assert(effects.length > 0, 'effects registered')
-assert([...tools.keys()].sort().join(',') === 'kb_add,kb_search', 'two agent tools registered')
+assert(
+  [...tools.keys()].sort().join(',') === 'kb_add,kb_search,kb_vector_ingest',
+  'three agent tools registered',
+)
 assert(sections.length === 1 && sections[0].name === 'knowledge-base', 'prompt section registered')
-assert(routes.size === 13, 'thirteen routes registered')
+assert(routes.size === 20, 'twenty routes registered')
 assert(listeners.has('tools/pre-execute'), 'pre-execute listener registered')
 assert(listeners.has('tools/post-execute'), 'post-execute listener registered')
 assert(listeners.has('session/event'), 'turn-end buffer listener registered')
@@ -323,6 +326,57 @@ assert(emptyBuffer.body.entries.length === 0 && emptyBuffer.body.chars === 0, 't
 
 const removed = await callRoute('/delete', { id: pendingNote.body.entry.id }, 200)
 assert(removed.body.total === 2, 'the test note is deleted again')
+
+/* --- vector libraries ---------------------------------------------------- */
+const vEmpty = await callRoute('/vlibs', {}, 200)
+assert(vEmpty.body.libs.length === 0, 'vector list starts empty')
+assert(vEmpty.body.stats.limits.total === 500000, 'vector list exposes the 500k total cap')
+assert((await callRoute('/vlibs/search', { query: '任意' }, 200)).body.hits.length === 0, 'empty library search is not an error')
+
+const vCreated = await callRoute('/vlibs/create', { name: 'GEO 接口文档', summary: '接口说明' }, 200)
+assert(vCreated.body.id.startsWith('vl-'), 'vector create returns an id')
+const vlibId = vCreated.body.id
+assert((await callRoute('/vlibs/update', { id: vlibId, name: 'GEO 接口手册' }, 200)).body.name === 'GEO 接口手册', 'vector rename works')
+
+const vIngest = await callRoute(
+  '/vlibs/ingest',
+  {
+    id: vlibId,
+    documents: [
+      {
+        text: '# 用户接口\n\nGET /users/me 返回 Token 绑定的用户信息，需要 Authorization: Bearer 头，参数无。\n\n# 投放列表\n\nGET /delivery/article 支持渠道与平台账号筛选，参数 deliveryChannel。',
+      },
+    ],
+  },
+  200,
+)
+assert(vIngest.body.chunks > 0 && vIngest.body.nz > 0, 'vector ingest builds chunks and terms')
+
+const vHit = await callRoute('/vlibs/search', { query: 'token 绑定用户', limit: 3 }, 200)
+assert(vHit.body.hits.length > 0, 'vector recall returns hits')
+assert(vHit.body.hits[0].libName === 'GEO 接口手册', 'hits name their source library')
+
+await callRoute('/vlibs/toggle', { id: vlibId, enabled: false }, 200)
+const vOff = await callRoute('/vlibs/search', { query: 'token 绑定用户', limit: 3 }, 200)
+assert(vOff.body.hits.length === 0, 'a switched-off library is excluded from recall')
+await callRoute('/vlibs/toggle', { id: vlibId, enabled: true }, 200)
+assert((await callRoute('/vlibs/search', { query: 'token 绑定用户', limit: 3 }, 200)).body.hits.length > 0, 'switching back on restores recall')
+
+assert((await callRoute('/vlibs/toggle', { id: 'vl-missing', enabled: true })).status === 400, 'unknown library is rejected')
+
+const vTool = await tools.get('kb_vector_ingest').execute(
+  { lib: 'GEO 接口手册', documents: [{ text: '# 审核列表\n\nGET /article-reviews 支持品牌与状态筛选。' }] },
+  { agent: { id: 's1' } },
+)
+assert(vTool.chunks > 0 && vTool.libChunks > vIngest.body.chunks, 'kb_vector_ingest appends to the named library')
+
+const vStatus = await callRoute('/status', {}, 200)
+assert(vStatus.body.vector.libs === 1, 'status exposes vector library count')
+assert(vStatus.body.vlibs.chunks === vTool.libChunks, 'status exposes total vector chunks')
+assert(sections[0].text().includes('向量库'), 'prompt section mentions the vector libraries')
+
+await callRoute('/vlibs/delete', { id: vlibId }, 200)
+assert((await callRoute('/vlibs', {}, 200)).body.libs.length === 0, 'vector library removed')
 
 /* --- encrypt, lock, unlock ---------------------------------------------- */
 const setup = await callRoute('/passphrase', { next: 'test-passphrase-123' }, 200)

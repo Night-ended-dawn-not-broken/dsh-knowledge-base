@@ -22,13 +22,15 @@
   "files": [
     "index.js",
     "store.js",
+    "vstore.js",
     "buffer.js",
     "reflux.js",
     "client.js",
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
-    "README.md"
+    "README.md",
+    "tools/*.mjs"
   ],
   "dsh": {
     "engines": {

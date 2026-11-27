@@ -107,6 +107,30 @@ window.__ModuleLoader__.load({
       'health.title': '检索健康度',
       'health.index': '系统提示词索引占用 {used}/{budget} 字，已溢出 {dropped} 条',
       'health.search': '检索未命中 {misses} 次 · 敏感条目 {sensitive} 条（不参与向量化）',
+      'tabs.entries': '条目库',
+      'tabs.vector': '向量库',
+      'vector.hint': '只有开关打开的库参与语义召回，关闭后立即从内存卸载。单库上限 5 万块，全部合计 50 万块。',
+      'vector.usage': '共 {libs} 个 · 已启用 {enabled} 个 · 合计 {chunks} 块 · 常驻 {mb} MB',
+      'vector.new': '新建向量库',
+      'vector.empty': '还没有向量库。可以让 AI 把文档写进来（例如「把这份文档存进 GEO 接口文档」），也可以点「新建向量库」。',
+      'vector.namePlaceholder': '库名，例如 GEO 接口文档',
+      'vector.summaryPlaceholder': '简介，例如 运营后台与 CRM 的接口说明',
+      'vector.noSummary': '（无简介）',
+      'vector.edit': '编辑',
+      'vector.save': '保存',
+      'vector.cancel': '取消',
+      'vector.delete': '删除',
+      'vector.deleteArmed': '再点一次删除',
+      'vector.on': '使用中',
+      'vector.off': '已关闭',
+      'vector.chunks': '{n} 块',
+      'vector.createTitle': '新建向量库',
+      'vector.needName': '库名不能为空。',
+      'vector.created': '已创建向量库。',
+      'vector.updated': '已保存向量库。',
+      'vector.toggledOn': '已启用，开始参与召回。',
+      'vector.toggledOff': '已关闭，不再参与召回。',
+      'vector.deleted': '已删除向量库。',
       'reflux.reasonConfirm': '确认项',
       'reflux.reasonChange': '更改项',
       'reflux.title': '对话回流',
@@ -221,6 +245,30 @@ window.__ModuleLoader__.load({
       'health.title': 'Retrieval health',
       'health.index': 'Prompt index uses {used}/{budget} chars, {dropped} entries dropped',
       'health.search': '{misses} misses · {sensitive} sensitive entries (never vectorised)',
+      'tabs.entries': 'Entries',
+      'tabs.vector': 'Vector libraries',
+      'vector.hint': 'Only switched-on libraries take part in recall; switching one off unloads it immediately. At most 50k chunks per library, 500k in total.',
+      'vector.usage': '{libs} libraries · {enabled} on · {chunks} chunks · {mb} MB resident',
+      'vector.new': 'New library',
+      'vector.empty': 'No vector library yet. Ask the AI to file a document into one, or create one here.',
+      'vector.namePlaceholder': 'Name, e.g. GEO API docs',
+      'vector.summaryPlaceholder': 'Summary, e.g. operations and CRM API notes',
+      'vector.noSummary': '(no summary)',
+      'vector.edit': 'Edit',
+      'vector.save': 'Save',
+      'vector.cancel': 'Cancel',
+      'vector.delete': 'Delete',
+      'vector.deleteArmed': 'Click again to delete',
+      'vector.on': 'In use',
+      'vector.off': 'Off',
+      'vector.chunks': '{n} chunks',
+      'vector.createTitle': 'New vector library',
+      'vector.needName': 'A name is required.',
+      'vector.created': 'Library created.',
+      'vector.updated': 'Library saved.',
+      'vector.toggledOn': 'Enabled; it now takes part in recall.',
+      'vector.toggledOff': 'Disabled; it no longer takes part in recall.',
+      'vector.deleted': 'Library deleted.',
       'reflux.reasonConfirm': 'Confirmation',
       'reflux.reasonChange': 'Change',
       'reflux.title': 'Conversation reflux',
@@ -417,6 +465,72 @@ window.__ModuleLoader__.load({
       .kb-switch-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
       .kb-switch-title { font-size: 13px; font-weight: 500; }
       .kb-switch-hint { font-size: 11px; line-height: 17px; color: var(--dsw-alias-label-secondary); }
+
+      /* Sub-tabs: 条目库 / 向量库 */
+      .kb-tabs {
+        display: flex;
+        gap: 4px;
+        flex: none;
+        border-bottom: 1px solid var(--dsw-alias-border-l1);
+        margin: 2px 0 10px;
+      }
+      .kb-tab {
+        appearance: none;
+        border: 0;
+        background: transparent;
+        color: var(--dsw-alias-label-secondary);
+        font: inherit;
+        font-size: 13px;
+        padding: 7px 12px;
+        border-radius: 8px 8px 0 0;
+        cursor: pointer;
+        border-bottom: 2px solid transparent;
+        margin-bottom: -1px;
+      }
+      .kb-tab:hover { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-layer-2); }
+      .kb-tab-active {
+        color: var(--dsw-alias-label-primary);
+        font-weight: 600;
+        border-bottom-color: var(--dsw-alias-brand-primary);
+      }
+
+      /* Vector library list */
+      .kb-vector { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+      .kb-vector-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+      .kb-vector-list { display: flex; flex-direction: column; gap: 8px; }
+      .kb-vrow {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 10px 12px;
+        border: 1px solid var(--dsw-alias-border-l1);
+        border-radius: 10px;
+        background: var(--dsw-alias-bg-layer-2);
+      }
+      .kb-vrow-edit { align-items: stretch; flex-direction: column; }
+      .kb-vtext { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+      .kb-vname { font-size: 13px; font-weight: 600; color: var(--dsw-alias-label-primary); }
+      .kb-vsummary {
+        font-size: 12px;
+        line-height: 18px;
+        color: var(--dsw-alias-label-secondary);
+        overflow-wrap: anywhere;
+      }
+      .kb-vmeta { font-size: 11px; color: var(--dsw-alias-label-secondary); }
+      .kb-vactions { display: flex; align-items: center; gap: 6px; flex: none; }
+      .kb-vfields { display: flex; flex-direction: column; gap: 6px; }
+      .kb-vsummary-input { min-height: 46px; resize: vertical; font: inherit; font-size: 12px; }
+      .kb-vcreate {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding: 12px;
+        border: 1px dashed var(--dsw-alias-border-l1);
+        border-radius: 10px;
+      }
+      .kb-vswitch { display: inline-flex; align-items: center; cursor: pointer; flex: none; }
+      .kb-vswitch .kb-switch-input { position: absolute; opacity: 0; width: 0; height: 0; }
 
       /* Stays at the top while the intro and settings scroll away. */
       .kb-toolbar {
@@ -981,6 +1095,19 @@ window.__ModuleLoader__.load({
       const [unlockModal, setUnlockModal] = useState(false)
       const [auth, setAuth] = useState(null)
       const [authBusy, setAuthBusy] = useState(false)
+      const [tab, setTab] = useState('entries')
+      const [vlibs, setVlibs] = useState([])
+      const [vstats, setVstats] = useState({
+        libs: 0,
+        enabled: 0,
+        chunks: 0,
+        loadedBytes: 0,
+        limits: { perLib: 50000, total: 500000 },
+      })
+      const [vedit, setVedit] = useState(null)
+      const [vcreate, setVcreate] = useState(null)
+      const [varmed, setVarmed] = useState('')
+      const [vbusy, setVbusy] = useState(false)
 
       const alive = useRef(true)
       const armTimer = useRef(null)
@@ -1473,6 +1600,105 @@ window.__ModuleLoader__.load({
         }
       }
 
+      /* ----- vector libraries ------------------------------------------- */
+
+      const loadVectors = useCallback(async () => {
+        try {
+          const data = await post('/vlibs', {})
+          if (!alive.current) return
+          setVlibs(Array.isArray(data.libs) ? data.libs : [])
+          if (data.stats) setVstats(data.stats)
+        } catch (failure) {
+          if (!alive.current) return
+          setError(`${t('error.load')}：${failure?.message ?? failure}`)
+        }
+      }, [])
+
+      const toggleLib = async (lib) => {
+        if (vbusy) return
+        setVbusy(true)
+        try {
+          const data = await post('/vlibs/toggle', { id: lib.id, enabled: lib.enabled !== true })
+          if (!alive.current) return
+          flash(data.enabled === true ? t('vector.toggledOn') : t('vector.toggledOff'))
+          await loadVectors()
+        } catch (failure) {
+          if (!alive.current) return
+          setError(String(failure?.message ?? failure))
+        } finally {
+          if (alive.current) setVbusy(false)
+        }
+      }
+
+      const saveLibEdit = async () => {
+        if (vedit === null || vbusy) return
+        const name = String(vedit.name ?? '').trim()
+        if (name === '') {
+          setError(t('vector.needName'))
+          return
+        }
+        setVbusy(true)
+        try {
+          await post('/vlibs/update', { id: vedit.id, name, summary: String(vedit.summary ?? '') })
+          if (!alive.current) return
+          setVedit(null)
+          flash(t('vector.updated'))
+          await loadVectors()
+        } catch (failure) {
+          if (!alive.current) return
+          setError(String(failure?.message ?? failure))
+        } finally {
+          if (alive.current) setVbusy(false)
+        }
+      }
+
+      const createLib = async () => {
+        if (vcreate === null || vbusy) return
+        const name = String(vcreate.name ?? '').trim()
+        if (name === '') {
+          setError(t('vector.needName'))
+          return
+        }
+        setVbusy(true)
+        try {
+          await post('/vlibs/create', { name, summary: String(vcreate.summary ?? '') })
+          if (!alive.current) return
+          setVcreate(null)
+          flash(t('vector.created'))
+          await loadVectors()
+        } catch (failure) {
+          if (!alive.current) return
+          setError(String(failure?.message ?? failure))
+        } finally {
+          if (alive.current) setVbusy(false)
+        }
+      }
+
+      const removeLib = async (lib) => {
+        if (varmed !== lib.id) {
+          setVarmed(lib.id)
+          return
+        }
+        setVarmed('')
+        if (vbusy) return
+        setVbusy(true)
+        try {
+          await post('/vlibs/delete', { id: lib.id })
+          if (!alive.current) return
+          flash(t('vector.deleted'))
+          await loadVectors()
+        } catch (failure) {
+          if (!alive.current) return
+          setError(String(failure?.message ?? failure))
+        } finally {
+          if (alive.current) setVbusy(false)
+        }
+      }
+
+      useEffect(() => {
+        if (tab === 'vector') void loadVectors()
+      }, [tab, loadVectors])
+
       const refluxStatusText = () => {
         const labels = {
           idle: t('reflux.result.idle'),
@@ -1497,6 +1723,135 @@ window.__ModuleLoader__.load({
         }
         return parts.join(' · ')
       }
+
+      /* ----- vector library panel --------------------------------------- */
+
+      const megabytes = (bytes) => (Number(bytes ?? 0) / 1048576).toFixed(1)
+
+      const vectorRow = (lib) => {
+        if (vedit !== null && vedit.id === lib.id) {
+          return h('div', { key: lib.id, className: 'kb-vrow kb-vrow-edit' }, [
+            h('div', { key: 'fields', className: 'kb-vfields' }, [
+              h('input', {
+                key: 'name',
+                className: 'kb-input',
+                value: vedit.name,
+                placeholder: t('vector.namePlaceholder'),
+                onChange: (event) => setVedit({ ...vedit, name: event.target.value }),
+              }),
+              h('textarea', {
+                key: 'summary',
+                className: 'kb-input kb-vsummary-input',
+                value: vedit.summary,
+                placeholder: t('vector.summaryPlaceholder'),
+                onChange: (event) => setVedit({ ...vedit, summary: event.target.value }),
+              }),
+            ]),
+            h('div', { key: 'ops', className: 'kb-vactions' }, [
+              h(Button, { key: 'save', primary: true, onClick: saveLibEdit, disabled: vbusy }, t('vector.save')),
+              h(Button, { key: 'cancel', onClick: () => setVedit(null) }, t('vector.cancel')),
+            ]),
+          ])
+        }
+        return h('div', { key: lib.id, className: 'kb-vrow' }, [
+          h('div', { key: 'text', className: 'kb-vtext' }, [
+            h('div', { key: 'name', className: 'kb-vname' }, lib.name),
+            h(
+              'div',
+              { key: 'summary', className: 'kb-vsummary' },
+              lib.summary === '' ? t('vector.noSummary') : lib.summary,
+            ),
+            h(
+              'div',
+              { key: 'meta', className: 'kb-vmeta' },
+              `${fill(t('vector.chunks'), { n: String(lib.chunks ?? 0) })} · ${lib.enabled === true ? t('vector.on') : t('vector.off')}`,
+            ),
+          ]),
+          h('div', { key: 'ops', className: 'kb-vactions' }, [
+            h(
+              Button,
+              {
+                key: 'edit',
+                onClick: () => setVedit({ id: lib.id, name: lib.name, summary: lib.summary ?? '' }),
+                disabled: vbusy,
+              },
+              t('vector.edit'),
+            ),
+            h(
+              Button,
+              { key: 'delete', onClick: () => removeLib(lib), disabled: vbusy },
+              varmed === lib.id ? t('vector.deleteArmed') : t('vector.delete'),
+            ),
+            h('label', { key: 'switch', className: 'kb-vswitch' }, [
+              h('input', {
+                type: 'checkbox',
+                className: 'kb-switch-input',
+                checked: lib.enabled === true,
+                onChange: () => toggleLib(lib),
+                disabled: vbusy,
+              }),
+              h('span', { key: 'track', className: 'kb-switch-track', 'aria-hidden': true }, [
+                h('span', { key: 'thumb', className: 'kb-switch-thumb' }),
+              ]),
+            ]),
+          ]),
+        ])
+      }
+
+      const vectorPanel = () =>
+        h('div', { key: 'vector', className: 'kb-vector' }, [
+          h('div', { key: 'meta', className: 'kb-vector-meta' }, [
+            h(
+              'span',
+              { key: 'usage', className: 'kb-count' },
+              fill(t('vector.usage'), {
+                libs: String(vstats.libs ?? 0),
+                enabled: String(vstats.enabled ?? 0),
+                chunks: String(vstats.chunks ?? 0),
+                mb: megabytes(vstats.loadedBytes),
+              }),
+            ),
+            h(
+              Button,
+              {
+                key: 'new',
+                primary: true,
+                onClick: () => setVcreate({ name: '', summary: '' }),
+                disabled: vcreate !== null || vbusy,
+              },
+              t('vector.new'),
+            ),
+            h(Button, { key: 'refresh', onClick: () => loadVectors(), disabled: vbusy }, t('page.refresh')),
+          ]),
+          h('div', { key: 'hint', className: 'kb-hint' }, t('vector.hint')),
+          vcreate !== null
+            ? h('div', { key: 'create', className: 'kb-vcreate' }, [
+                h('div', { key: 'title', className: 'kb-vname' }, t('vector.createTitle')),
+                h('input', {
+                  key: 'name',
+                  className: 'kb-input',
+                  value: vcreate.name,
+                  placeholder: t('vector.namePlaceholder'),
+                  onChange: (event) => setVcreate({ ...vcreate, name: event.target.value }),
+                }),
+                h('textarea', {
+                  key: 'summary',
+                  className: 'kb-input kb-vsummary-input',
+                  value: vcreate.summary,
+                  placeholder: t('vector.summaryPlaceholder'),
+                  onChange: (event) => setVcreate({ ...vcreate, summary: event.target.value }),
+                }),
+                h('div', { key: 'ops', className: 'kb-vactions' }, [
+                  h(Button, { key: 'save', primary: true, onClick: createLib, disabled: vbusy }, t('vector.save')),
+                  h(Button, { key: 'cancel', onClick: () => setVcreate(null) }, t('vector.cancel')),
+                ]),
+              ])
+            : null,
+          vlibs.length === 0 && vcreate === null
+            ? h('div', { key: 'empty', className: 'kb-notice' }, t('vector.empty'))
+            : null,
+          h('div', { key: 'list', className: 'kb-vector-list' }, vlibs.map(vectorRow)),
+        ])
 
       return h('div', { className: 'kb-page' }, [
         h('div', { key: 'head', className: 'kb-head' }, [
@@ -1536,6 +1891,35 @@ window.__ModuleLoader__.load({
             ],
           ),
         ]),
+        h('div', { key: 'tabs', className: 'kb-tabs', role: 'tablist' }, [
+          h(
+            'button',
+            {
+              key: 'entries',
+              type: 'button',
+              role: 'tab',
+              'aria-selected': tab === 'entries' ? 'true' : 'false',
+              className: `kb-tab${tab === 'entries' ? ' kb-tab-active' : ''}`,
+              onClick: () => setTab('entries'),
+            },
+            t('tabs.entries'),
+          ),
+          h(
+            'button',
+            {
+              key: 'vector',
+              type: 'button',
+              role: 'tab',
+              'aria-selected': tab === 'vector' ? 'true' : 'false',
+              className: `kb-tab${tab === 'vector' ? ' kb-tab-active' : ''}`,
+              onClick: () => setTab('vector'),
+            },
+            t('tabs.vector'),
+          ),
+        ]),
+        tab === 'vector'
+          ? vectorPanel()
+          : [
         status.encrypted === true
           ? null
           : h('div', { key: 'warn', className: 'kb-warn' }, [
@@ -1622,6 +2006,7 @@ window.__ModuleLoader__.load({
               h('span', { className: 'kb-mono', title: file }, fill(t('footer.file'), { path: file })),
             )
           : null,
+          ],
       ])
     }
 

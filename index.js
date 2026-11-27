@@ -24,6 +24,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { createBuffer } from './buffer.js'
 import { collectMaterial } from './reflux.js'
 import { createStore, defaultDataFile } from './store.js'
+import { createVstore } from './vstore.js'
 
 export const name = 'knowledge-base'
 export const inject = ['tools', 'systemPrompt', 'webServer']
@@ -173,7 +174,7 @@ const SAVED_SCHEMA = {
 /* Prompt text                                                               */
 /* ------------------------------------------------------------------------- */
 
-function promptSectionText(store) {
+function promptSectionText(store, vstore) {
   const status = store.status()
   if (status.locked) {
     return [
@@ -201,11 +202,67 @@ function promptSectionText(store) {
   ]
   if (total === 0) {
     lines.push('当前知识库为空：没有可优先采用的资料，联网检索不受限制。')
+    lines.push(...vectorSectionLines(vstore))
     return lines.join('\n')
   }
   lines.push(`知识库索引（共 ${total} 条，仅标题与摘要；正文请用 kb_search 获取）：`)
   lines.push(store.indexText(3900))
+  lines.push(...vectorSectionLines(vstore))
   return lines.join('\n')
+}
+
+/**
+ * One short line about the vector libraries.
+ *
+ * The prompt index already spends ~3.9k characters on entries, so this stays
+ * numeric: names and snippets are reached through recall, not the prompt.
+ */
+function vectorSectionLines(vstore) {
+  if (vstore === undefined) return []
+  let status
+  try {
+    status = vstore.indexStats()
+  } catch {
+    return []
+  }
+  if (vstore.status().locked) {
+    return ['', '向量库当前锁定：解锁「设置 → 知识库」后才会参与召回。']
+  }
+  if (status.libs === 0) {
+    return ['', '向量库：尚未创建。用户提供文档时可用 kb_vector_ingest 建库并入库；检索结果会标注来源库。']
+  }
+  const names = vstore
+    .list()
+    .filter((lib) => lib.enabled)
+    .map((lib) => lib.name)
+  return [
+    '',
+    `向量库：共 ${status.libs} 个，已启用 ${status.enabled} 个${names.length > 0 ? `（${names.join('、')}）` : ''}，合计 ${status.chunks} 块。只有启用的库参与召回，命中会标明来源库；联网检索前的向量召回结果会一并附上。`,
+  ]
+}
+
+/**
+ * A compact block of vector-library hits, or '' when nothing matched.
+ *
+ * Only enabled libraries are searched (the store enforces that), and every hit
+ * names its library so the answer can cite the right source.
+ */
+function vectorDigest(vstore, query) {
+  if (vstore === undefined) return ''
+  try {
+    if (vstore.status().locked) return ''
+    const hits = vstore.search(query, { limit: 4 })
+    if (hits.length === 0) return ''
+    const lines = [`【向量库召回】命中的是文档片段，来源库已标注；与条目库冲突时以条目库为准。`]
+    hits.forEach((hit, index) => {
+      lines.push(
+        `[${index + 1}] ${hit.libName}｜片段 #${hit.chunk}｜相关度 ${hit.score}\n${String(hit.snippet ?? '').slice(0, 240)}`,
+      )
+    })
+    return lines.join('\n')
+  } catch {
+    return ''
+  }
 }
 
 /* ------------------------------------------------------------------------- */
@@ -219,6 +276,11 @@ function httpError(status, code, message) {
 /** Every route that reads or writes content requires an unlocked vault. */
 function ensureUnlocked(store) {
   if (store.status().locked) throw httpError(423, 'LOCKED', '知识库已锁定，请先输入口令解锁。')
+}
+
+/** Vector libraries share the vault session; the same lock applies. */
+function ensureVectorUnlocked(vstore) {
+  if (vstore.status().locked) throw httpError(423, 'LOCKED', '向量库已锁定，请先输入口令解锁。')
 }
 
 function sendJson(response, status, body) {
@@ -399,14 +461,94 @@ function addTool(store) {
 // kb_search and kb_add, so untrusted web content cannot talk it into removing
 // or rewriting the user's authoritative material.
 
+/**
+ * Ingest documents into a vector library.
+ *
+ * The agent is the "AI" half of requirement 4: it reads a document, distils the
+ * reusable parts, and hands the text to this tool. Chunking, de-duplication,
+ * pruning and encryption all happen in the Host.
+ */
+function vectorTool(vstore) {
+  return {
+    name: 'kb_vector_ingest',
+    description:
+      '把文档写入指定的向量库（库不存在则按名称新建），供后续语义召回。只写入可复用的资料或知识点，不要写入敏感内容与一次性信息。',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        lib: { type: 'string', description: '向量库名称或 id；库不存在时会按该名称新建。' },
+        summary: { type: 'string', description: '可选：库简介，仅在新建库时生效。' },
+        documents: {
+          type: 'array',
+          description: '文档列表，每项一段可入库的正文。',
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              title: { type: 'string', description: '文档标题。' },
+              text: { type: 'string', description: '文档正文（纯文本或 Markdown）。' },
+            },
+            required: ['text'],
+          },
+        },
+      },
+      required: ['lib', 'documents'],
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          libId: { type: 'string' },
+          name: { type: 'string' },
+          total: { type: 'number' },
+          chunks: { type: 'number' },
+          dropped: { type: 'number' },
+          nz: { type: 'number' },
+          terms: { type: 'number' },
+          libChunks: { type: 'number' },
+        },
+        required: ['libId', 'name', 'total', 'chunks', 'dropped', 'nz', 'terms', 'libChunks'],
+      },
+      render: (_args, value) =>
+        [
+          textBlock(
+            `已写入向量库「${value.name}」：读入 ${value.total} 块，去重丢弃 ${value.dropped} 块，入库 ${value.chunks} 块（库内共 ${value.libChunks} 块，非零项 ${value.nz}，词条 ${value.terms}）。库已自动启用；关闭开关后该库不再参与召回。`,
+          ),
+        ],
+    },
+    async execute(args) {
+      if (vstore.status().locked) {
+        throw new Error('向量库已锁定：请先在「设置 → 知识库」输入口令解锁。')
+      }
+      const lib = typeof args?.lib === 'string' ? args.lib.trim() : ''
+      if (lib === '') throw new Error('请指定向量库名称或 id。')
+      const known = vstore.list().find((entry) => entry.id === lib || entry.name === lib)
+      return vstore.ingest({
+        id: known?.id,
+        name: known === undefined ? lib : undefined,
+        summary: typeof args?.summary === 'string' ? args.summary : undefined,
+        documents: Array.isArray(args?.documents) ? args.documents : [],
+      })
+    },
+  }
+}
+
 /* ------------------------------------------------------------------------- */
 /* Plugin                                                                    */
 /* ------------------------------------------------------------------------- */
 
 export function apply(ctx) {
   const store = createStore({ dataFile: defaultDataFile() })
-  const bufferFile = `${store.file.replace(/[^\\/]+$/u, '')}reflux-buffer.json`
+  const dataDir = store.file.replace(/[^\\/]+$/u, '')
+  const bufferFile = `${dataDir}reflux-buffer.json`
   const buffer = createBuffer(bufferFile)
+  /**
+   * Vector libraries live in their own sealed container next to `kb.json`:
+   * same passphrase and algorithm, but no base64 inflation on the vectors.
+   */
+  const vstore = createVstore({ file: `${dataDir}vlibs.bin` })
 
   /**
    * The scheduled digest is a separate conversation with a static prompt, so it
@@ -414,7 +556,7 @@ export function apply(ctx) {
    * file and let the task read it instead of hard-coding a port that changes on
    * every restart.
    */
-  const endpointFile = `${store.file.replace(/[^\\/]+$/u, '')}endpoint.json`
+  const endpointFile = `${dataDir}endpoint.json`
   function publishEndpoint() {
     let baseUrl = ''
     try {
@@ -461,14 +603,14 @@ export function apply(ctx) {
       ctx.systemPrompt.section({
         name: 'knowledge-base',
         order: 60,
-        text: () => promptSectionText(store),
+        text: () => promptSectionText(store, vstore),
       }),
     'knowledge-base: prompt section',
   )
 
   /* ----- agent tools ----- */
 
-  for (const definition of [searchTool(store), addTool(store)]) {
+  for (const definition of [searchTool(store), addTool(store), vectorTool(vstore)]) {
     ctx.effect(() => ctx.tools.register(definition), `knowledge-base: ${definition.name} tool`)
   }
 
@@ -584,8 +726,16 @@ export function apply(ctx) {
         const query = queryOf(exec)
         if (query !== '') {
           const digest = store.searchDigest(query, { limit: 3, perEntryChars: 1200, maxChars: 4600 })
+          const vectorText = vectorDigest(vstore, query)
           if (digest.hits > 0 && digest.text !== null) {
-            remember(exec.callId, { query, hits: digest.hits, text: digest.text })
+            const merged = vectorText === '' ? digest.text : `${digest.text}\n\n${vectorText}`
+            remember(exec.callId, {
+              query,
+              hits: digest.hits + (vectorText === '' ? 0 : 1),
+              text: merged,
+            })
+          } else if (vectorText !== '') {
+            remember(exec.callId, { query, hits: 1, text: vectorText })
           } else if (!store.status().locked) {
             await store.noteMiss(query)
           }
@@ -638,6 +788,8 @@ export function apply(ctx) {
             index: store.indexStats(),
             search: store.searchStats(),
             sensitive: store.sensitiveCount(),
+            vector: vstore.status(),
+            vlibs: vstore.indexStats(),
           })
         }),
       }),
@@ -653,7 +805,17 @@ export function apply(ctx) {
           const body = await readBody(request)
           try {
             const status = store.unlock(typeof body.passphrase === 'string' ? body.passphrase : '')
-            sendJson(response, 200, { status })
+            // The vector container uses the same passphrase with its own salt;
+            // a mismatch must not block unlocking the entry store, so it is
+            // reported separately instead of thrown.
+            let vectorError = ''
+            try {
+              if (vstore.status().encrypted) vstore.unlock(typeof body.passphrase === 'string' ? body.passphrase : '')
+              else vstore.setPassphrase(typeof body.passphrase === 'string' ? body.passphrase : '')
+            } catch (error) {
+              vectorError = error?.message ?? String(error)
+            }
+            sendJson(response, 200, { status, vector: vstore.status(), vectorError })
           } catch (error) {
             sendJson(response, 400, {
               error: { code: 'UNLOCK_FAILED', message: error?.message ?? '解锁失败' },
@@ -671,8 +833,8 @@ export function apply(ctx) {
         path: `${PREFIX}/lock`,
         handler: route(ctx, async (request, response) => {
           await readBody(request)
-          sendJson(response, 200, { status: store.lock() })
-        }),
+          vstore.lock()
+          sendJson(response, 200, { status: store.lock(), vector: vstore.status() })        }),
       }),
     'knowledge-base: lock route',
   )
@@ -689,7 +851,15 @@ export function apply(ctx) {
           try {
             if (store.status().encrypted) await store.changePassphrase(current, next)
             else await store.setupPassphrase(next)
-            sendJson(response, 200, { status: store.status() })
+            // Keep the vector container under the same passphrase; a failure here
+            // must not report the entry-vault change as failed.
+            let vectorError = ''
+            try {
+              vstore.setPassphrase(next)
+            } catch (error) {
+              vectorError = error?.message ?? String(error)
+            }
+            sendJson(response, 200, { status: store.status(), vector: vstore.status(), vectorError })
           } catch (error) {
             sendJson(response, 400, {
               error: { code: 'PASSPHRASE_FAILED', message: error?.message ?? '设置口令失败' },
@@ -757,6 +927,75 @@ export function apply(ctx) {
       }),
     'knowledge-base: list route',
   )
+
+  /* ----- vector libraries (Settings → 知识库 → 向量库) ----- */
+
+  ctx.effect(
+    () =>
+      ctx.webServer.register({
+        kind: 'exact',
+        path: `${PREFIX}/vlibs`,
+        handler: route(ctx, async (request, response) => {
+          await readBody(request)
+          sendJson(response, 200, {
+            status: vstore.status(),
+            stats: vstore.indexStats(),
+            libs: vstore.status().locked ? [] : vstore.list(),
+            limits: { perLib: 50_000, total: 500_000, pruneCap: 128 },
+          })
+        }),
+      }),
+    'knowledge-base: vector library list',
+  )
+
+  const vectorActions = {
+    '/vlibs/create': {
+      label: 'vector library create',
+      run: (body) => vstore.create({ name: body.name, summary: body.summary }),
+    },
+    '/vlibs/update': {
+      label: 'vector library update',
+      run: (body) => vstore.update({ id: body.id, name: body.name, summary: body.summary }),
+    },
+    '/vlibs/toggle': {
+      label: 'vector library toggle',
+      run: (body) => vstore.toggle({ id: body.id, enabled: body.enabled }),
+    },
+    '/vlibs/delete': {
+      label: 'vector library delete',
+      run: (body) => vstore.remove({ id: body.id }),
+    },
+    '/vlibs/ingest': {
+      label: 'vector library ingest',
+      run: (body) =>
+        vstore.ingest({
+          id: typeof body.id === 'string' ? body.id : undefined,
+          name: typeof body.name === 'string' ? body.name : undefined,
+          summary: typeof body.summary === 'string' ? body.summary : undefined,
+          documents: Array.isArray(body.documents) ? body.documents : undefined,
+        }),
+    },
+    '/vlibs/search': {
+      label: 'vector library search',
+      run: (body) => ({ query: body.query, hits: vstore.search(body.query, { limit: body.limit }) }),
+    },
+  }
+
+  for (const [path, action] of Object.entries(vectorActions)) {
+    ctx.effect(
+      () =>
+        ctx.webServer.register({
+          kind: 'exact',
+          path: `${PREFIX}${path}`,
+          handler: route(ctx, async (request, response) => {
+            const body = await readBody(request)
+            ensureVectorUnlocked(vstore)
+            sendJson(response, 200, action.run(body))
+          }),
+        }),
+      `knowledge-base: ${action.label}`,
+    )
+  }
 
   ctx.effect(
     () =>
