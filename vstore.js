@@ -145,8 +145,26 @@ export function chunkText(text) {
   return chunks.map((chunk) => chunk.trim()).filter((chunk) => chunk.length >= 12)
 }
 
-/** Group lines into sections keyed by their markdown heading. */
+/** Group lines into sections keyed by their section heading (H2, else H1). */
 function splitSections(body) {
+  const lines = body.split('\n')
+  const headingOf = (line) => {
+    const match = /^\s{0,3}(#{1,6})\s+/u.exec(line)
+    return match === null ? 0 : match[1].length
+  }
+  let shallowest = 7
+  let hasLevel2 = false
+  for (const line of lines) {
+    const level = headingOf(line)
+    if (level === 0) continue
+    if (level < shallowest) shallowest = level
+    if (level === 2) hasLevel2 = true
+  }
+  // Sections split on H2 when the document has any (an H1 is usually the whole
+  // document); otherwise on the shallowest level present. Deeper headings stay
+  // in the text: prefixing a chunk with a generic H3 such as "请求路径" gives
+  // every section the same words and ties the ranking.
+  const boundary = hasLevel2 ? 2 : shallowest === 7 ? 7 : shallowest
   const sections = []
   let current = { heading: '', blocks: [] }
   let paragraph = []
@@ -168,10 +186,17 @@ function splitSections(body) {
     if (current.blocks.length > 0) sections.push(current)
     current = { heading: '', blocks: [] }
   }
-  for (const line of body.split('\n')) {
-    if (/^\s{0,3}#{1,6}\s+/u.test(line)) {
+  for (const line of lines) {
+    const level = headingOf(line)
+    if (level !== 0 && level <= boundary) {
       flushSection()
       current.heading = line.trim()
+      continue
+    }
+    if (level !== 0) {
+      // A deeper heading belongs to the current section, as text.
+      flushTable()
+      paragraph.push(line)
       continue
     }
     if (/^\s*\|/u.test(line)) {

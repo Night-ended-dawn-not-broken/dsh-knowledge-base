@@ -51,6 +51,16 @@ const sections = chunkText(
 assert(sections.length === 2, 'each heading starts its own chunk')
 assert(sections[0].startsWith('## 用户身份') && sections[1].startsWith('## 投放列表'), 'chunks carry their own heading')
 
+// Deep headings stay inside the top-level section: prefixing every chunk with a
+// generic "请求路径" would tie unrelated sections.
+const nested = chunkText(
+  ['## 快速诊断', '', '### 请求路径', '', '`/crm-server/quick`', '', '## 通用上传', '', '### 请求路径', '', '`/crm-server/upload`'].join('\n'),
+)
+assert(nested.length === 2, 'deep headings do not split top-level sections')
+assert(nested[0].startsWith('## 快速诊断') && nested[1].startsWith('## 通用上传'), 'chunks are prefixed with the top-level heading')
+assert(nested[0].includes('### 请求路径') && nested[0].includes('/crm-server/quick'), 'deep heading stays inside the chunk text')
+assert(!nested[0].includes('/crm-server/upload'), 'neighbouring sections stay separate')
+
 const rows = Array.from({ length: 40 }, (_, i) => `| 字段${i} | string | 说明${i} |`)
 const tableDoc = ['### 参数表', '', '| 字段 | 类型 | 说明 |', '| --- | --- | --- |', ...rows].join('\n')
 const tableChunks = chunkText(tableDoc)
