@@ -56,6 +56,7 @@ const CORPUS = [
     id: 'endpoints',
     title: '测试后台地址',
     tags: '测试,url',
+    // Neutral example host: the benchmark must not carry real internal URLs.
     body: 'CRM 后台：http://crm.example.com/platform/crm-web/work-orders；运营后台：http://ops.example.com/platform/operation-web/。',
   },
   {
