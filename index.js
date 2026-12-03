@@ -265,7 +265,7 @@ function vectorSectionLines(vstore) {
     .map((lib) => lib.name)
   return [
     '',
-    `向量库：共 ${status.libs} 个，已启用 ${status.enabled} 个${names.length > 0 ? `（${names.join('、')}）` : ''}，合计 ${status.chunks} 块。只有启用的库参与召回，命中会标明来源库；联网检索前的向量召回结果会一并附上。`,
+    `向量库：共 ${status.libs} 个，已启用 ${status.enabled} 个${names.length > 0 ? `（${names.join('、')}）` : ''}，合计 ${status.chunks} 块。只有启用的库参与召回，命中会标明来源库；需要主动查文档片段时用 kb_vector_search（可指定库名），它和联网前的自动召回不是同一入口。`,
   ]
 }
 
@@ -485,6 +485,127 @@ function addTool(store) {
   }
 }
 
+/**
+ * Direct retrieval over the vector libraries.
+ *
+ * Recall also happens automatically before `web_search`, but that only fires on
+ * a web call. Without this tool the vector store has no query entry point at
+ * all: the model can write into it and see its recall side effects, but cannot
+ * ask a question.
+ */
+function vectorSearchTool(vstore) {
+  return {
+    name: 'kb_vector_search',
+    description:
+      '检索本地向量库（文档切块）。只返回已启用库的命中片段，并标注来源库；命中是原文片段，不是权威结论——与条目库冲突时以条目库为准。可用 lib 限定某个库。',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        query: { type: 'string', description: '检索词。' },
+        lib: { type: 'string', description: '可选：只查这个库（库名或 id）。' },
+        limit: { type: 'integer', minimum: 1, maximum: 10, description: '返回条数，默认 5。' },
+      },
+      required: ['query'],
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          query: { type: 'string' },
+          count: { type: 'number' },
+          enabledLibraries: { type: 'number' },
+          totalLibraries: { type: 'number' },
+          note: { type: 'string' },
+          hits: {
+            type: 'array',
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              properties: {
+                libId: { type: 'string' },
+                libName: { type: 'string' },
+                chunk: { type: 'number' },
+                score: { type: 'number' },
+                snippet: { type: 'string' },
+              },
+              required: ['libId', 'libName', 'chunk', 'score', 'snippet'],
+            },
+          },
+        },
+        required: ['query', 'count', 'enabledLibraries', 'totalLibraries', 'note', 'hits'],
+      },
+      render: (_args, value) => [textBlock(renderVectorHits(value))],
+    },
+    async execute(args) {
+      if (vstore.status().locked) {
+        throw new Error('向量库已锁定：请先在「设置 → 知识库」输入口令解锁。')
+      }
+      const query = typeof args?.query === 'string' ? args.query.trim() : ''
+      if (query === '') throw new Error('请给出检索词。')
+      const stats = vstore.indexStats()
+      const limit = Math.min(Math.max(Number(args?.limit ?? 5) || 5, 1), 10)
+      let target
+      if (typeof args?.lib === 'string' && args.lib.trim() !== '') {
+        const wanted = args.lib.trim()
+        target = vstore.list().find((lib) => lib.id === wanted || lib.name === wanted)
+        if (target === undefined) throw new Error(`没有找到向量库「${wanted}」。`)
+        if (target.enabled !== true) {
+          return {
+            query,
+            count: 0,
+            enabledLibraries: stats.enabled,
+            totalLibraries: stats.libs,
+            note: `向量库「${target.name}」当前是关闭状态，关闭的库不参与召回；在设置页打开开关后再试。`,
+            hits: [],
+          }
+        }
+      }
+      const hits = vstore.search(query, { limit, libId: target?.id })
+      return {
+        query,
+        count: hits.length,
+        enabledLibraries: stats.enabled,
+        totalLibraries: stats.libs,
+        note:
+          hits.length === 0
+            ? stats.libs === 0
+              ? '还没有任何向量库：可以先用 kb_vector_ingest 把文档写进来。'
+              : stats.enabled === 0
+                ? '所有向量库都处于关闭状态，打开开关才会参与召回。'
+                : '已启用的库里没有相关片段。'
+            : '命中是文档片段，引用时请标注来源库；与条目库冲突时以条目库为准。',
+        hits: hits.map((hit) => ({
+          libId: hit.libId,
+          libName: hit.libName,
+          chunk: hit.chunk,
+          score: hit.score,
+          snippet: hit.snippet,
+        })),
+      }
+    },
+  }
+}
+
+function renderVectorHits(value) {
+  const hits = Array.isArray(value?.hits) ? value.hits : []
+  if (hits.length === 0) {
+    return `向量库检索「${value?.query ?? ''}」：没有命中。${value?.note ?? ''}`
+  }
+  const lines = [
+    `向量库检索「${value.query}」：命中 ${hits.length} 条（已启用 ${value.enabledLibraries}/${value.totalLibraries} 个库）`,
+  ]
+  hits.forEach((hit, index) => {
+    lines.push('')
+    lines.push(`[${index + 1}] ${hit.libName}｜片段 #${hit.chunk}｜相关度 ${hit.score}`)
+    lines.push(String(hit.snippet ?? ''))
+  })
+  lines.push('')
+  lines.push(String(value.note ?? ''))
+  return lines.join('\n')
+}
+
 // Editing and deleting entries stay in the Settings page. The agent only gets
 // kb_search and kb_add, so untrusted web content cannot talk it into removing
 // or rewriting the user's authoritative material.
@@ -638,7 +759,7 @@ export function apply(ctx) {
 
   /* ----- agent tools ----- */
 
-  for (const definition of [searchTool(store), addTool(store), vectorTool(vstore)]) {
+  for (const definition of [searchTool(store), addTool(store), vectorTool(vstore), vectorSearchTool(vstore)]) {
     ctx.effect(() => ctx.tools.register(definition), `knowledge-base: ${definition.name} tool`)
   }
 

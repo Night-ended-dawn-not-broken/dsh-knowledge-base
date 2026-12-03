@@ -950,6 +950,7 @@ export function createVstore(options = {}) {
       const results = []
       for (const record of meta.libs) {
         if (record.enabled !== true) continue
+        if (options.libId !== undefined && record.id !== options.libId) continue
         const data = loaded.get(record.id)
         const indexMap = postings.get(record.id)
         if (data === undefined || indexMap === undefined) continue

@@ -148,8 +148,8 @@ apply(ctx)
 
 assert(effects.length > 0, 'effects registered')
 assert(
-  [...tools.keys()].sort().join(',') === 'kb_add,kb_search,kb_vector_ingest',
-  'three agent tools registered',
+  [...tools.keys()].sort().join(',') === 'kb_add,kb_search,kb_vector_ingest,kb_vector_search',
+  'four agent tools registered',
 )
 assert(sections.length === 1 && sections[0].name === 'knowledge-base', 'prompt section registered')
 assert(routes.size === 20, 'twenty routes registered')
@@ -395,6 +395,32 @@ const vStatus = await callRoute('/status', {}, 200)
 assert(vStatus.body.vector.libs === 1, 'status exposes vector library count')
 assert(vStatus.body.vlibs.chunks === vTool.libChunks, 'status exposes total vector chunks')
 assert(sections[0].text().includes('向量库'), 'prompt section mentions the vector libraries')
+assert(sections[0].text().includes('kb_vector_search'), 'prompt section names the vector search tool')
+
+/* --- direct vector retrieval tool ---------------------------------------- */
+const vSearch = await tools.get('kb_vector_search').execute({ query: 'token 绑定用户', limit: 3 }, { agent: { id: 's1' } })
+assert(vSearch.count > 0, 'kb_vector_search returns hits')
+assert(vSearch.hits.every((hit) => hit.libName === 'GEO 接口手册'), 'vector hits name their library')
+assert(typeof vSearch.hits[0].snippet === 'string' && vSearch.hits[0].snippet.length > 0, 'vector hits carry a snippet')
+assert(vSearch.enabledLibraries === 1 && vSearch.totalLibraries === 1, 'vector search reports library counts')
+
+const vScoped = await tools.get('kb_vector_search').execute({ query: 'token 绑定用户', lib: 'GEO 接口手册' }, { agent: { id: 's1' } })
+assert(vScoped.count > 0, 'kb_vector_search accepts a library name filter')
+const vMissing = await tools.get('kb_vector_search').execute({ query: '任意', lib: '不存在的库' }, { agent: { id: 's1' } }).then(
+  () => 'resolved',
+  (error) => String(error?.message ?? error),
+)
+assert(vMissing.includes('没有找到向量库'), 'unknown library is reported')
+const vBlank = await tools.get('kb_vector_search').execute({ query: '   ' }, { agent: { id: 's1' } }).then(
+  () => 'resolved',
+  (error) => String(error?.message ?? error),
+)
+assert(vBlank.includes('检索词'), 'blank query is rejected')
+
+await callRoute('/vlibs/toggle', { id: vlibId, enabled: false }, 200)
+const vDisabled = await tools.get('kb_vector_search').execute({ query: 'token 绑定用户', lib: 'GEO 接口手册' }, { agent: { id: 's1' } })
+assert(vDisabled.count === 0 && vDisabled.note.includes('关闭状态'), 'a disabled library explains itself')
+await callRoute('/vlibs/toggle', { id: vlibId, enabled: true }, 200)
 
 await callRoute('/vlibs/delete', { id: vlibId }, 200)
 assert((await callRoute('/vlibs', {}, 200)).body.libs.length === 0, 'vector library removed')
