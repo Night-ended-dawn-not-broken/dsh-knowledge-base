@@ -84,6 +84,9 @@ window.__ModuleLoader__.load({
       'settings.save': '保存定时任务设置',
       'settings.saving': '保存中…',
       'settings.scheduleSaveHint': '关闭时系统提示词里不会出现这条规则；改动需点「保存」才生效。',
+      'settings.scheduleOn': '已开启 · 触发词「{marker}」',
+      'settings.scheduleOff': '已关闭',
+      'settings.scheduleDirty': '未保存',
       'lock.title': '知识库已锁定',
       'lock.hint': '输入访问口令解锁。口令只用于本次运行，不会写入磁盘。',
       'lock.passphrase': '访问口令',
@@ -239,6 +242,9 @@ window.__ModuleLoader__.load({
       'settings.saving': 'Saving…',
       'settings.scheduleSaveHint':
         'While switched off, the system prompt carries no such rule. Edits only take effect after you save.',
+      'settings.scheduleOn': 'On · trigger word "{marker}"',
+      'settings.scheduleOff': 'Off',
+      'settings.scheduleDirty': 'unsaved',
       'lock.title': 'Knowledge base is locked',
       'lock.hint': 'Enter the access passphrase. It is used for this run only and never written to disk.',
       'lock.passphrase': 'Access passphrase',
@@ -833,6 +839,44 @@ window.__ModuleLoader__.load({
       .kb-select:focus { border-color: var(--dsw-alias-brand-primary); }
       .kb-schedule .kb-textarea { min-height: 54px; }
       .kb-schedule-off { font-size: 11px; line-height: 17px; color: var(--dsw-alias-label-secondary); }
+      /* 定时任务协议默认收起：只留一行标题与状态，点开才看开关与字段 */
+      .kb-fold { gap: 8px; }
+      .kb-fold-head {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+        padding: 2px 0;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+      }
+      .kb-fold-head:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
+      .kb-fold-title { flex: none; font-size: 13px; font-weight: 500; }
+      .kb-fold-summary {
+        flex: 1;
+        min-width: 0;
+        font-size: 11px;
+        line-height: 17px;
+        color: var(--dsw-alias-label-secondary);
+        text-align: right;
+      }
+      .kb-fold-chevron {
+        flex: none;
+        width: 8px;
+        height: 8px;
+        margin-right: 2px;
+        border-right: 1.5px solid var(--dsw-alias-label-secondary);
+        border-bottom: 1.5px solid var(--dsw-alias-label-secondary);
+        transform: rotate(45deg);
+        transition: transform .15s ease;
+      }
+      .kb-fold-head[aria-expanded="true"] .kb-fold-chevron { transform: rotate(-135deg); }
+      .kb-fold-body { display: flex; flex-direction: column; gap: 8px; }
       .kb-reflux-meta { display: flex; align-items: center; gap: 10px; }
       .kb-reflux-when {
         flex: 1;
@@ -844,7 +888,7 @@ window.__ModuleLoader__.load({
       }
 
       @media (prefers-reduced-motion: reduce) {
-        .kb-switch-track, .kb-switch-thumb { transition: none; }
+        .kb-switch-track, .kb-switch-thumb, .kb-fold-chevron { transition: none; }
       }
     `
 
@@ -1157,6 +1201,8 @@ window.__ModuleLoader__.load({
       }))
       /** Local edits of the scheduled-task rule; null means "show what the server has". */
       const [scheduleDraft, setScheduleDraft] = useState(null)
+      /** The protocol block is collapsed by default; expanding is per-visit. */
+      const [scheduleOpen, setScheduleOpen] = useState(false)
       const [editor, setEditor] = useState(null)
       const [armed, setArmed] = useState('')
       const [busy, setBusy] = useState(false)
@@ -1387,6 +1433,14 @@ window.__ModuleLoader__.load({
       const draft = scheduleDraft ?? schedule
       /** Raw local edits: normalising per keystroke would fight the user's typing. */
       const editSchedule = (patch) => setScheduleDraft({ ...draft, ...patch })
+      /** One-line status shown on the collapsed header, so state stays visible. */
+      const scheduleSummary = () => {
+        const text =
+          schedule.enabled === true
+            ? fill(t('settings.scheduleOn'), { marker: schedule.marker })
+            : t('settings.scheduleOff')
+        return scheduleDraft !== null ? `${text} · ${t('settings.scheduleDirty')}` : text
+      }
 
       const saveSchedule = async () => {
         if (scheduleBusy === true) return
@@ -2061,105 +2115,125 @@ window.__ModuleLoader__.load({
               h('span', { key: 'h', className: 'kb-switch-hint' }, t('settings.recallHint')),
             ]),
           ]),
-          h('div', { key: 'schedule', className: 'kb-reflux' }, [
-            h('label', { key: 'sw', className: 'kb-switch' }, [
-              h('input', {
-                type: 'checkbox',
-                className: 'kb-switch-input',
-                checked: draft.enabled === true,
-                onChange: (event) => editSchedule({ enabled: event.target.checked }),
-              }),
-              h('span', { key: 'track', className: 'kb-switch-track', 'aria-hidden': true }, [
-                h('span', { key: 'thumb', className: 'kb-switch-thumb' }),
-              ]),
-              h('span', { key: 'text', className: 'kb-switch-text' }, [
-                h('span', { key: 't', className: 'kb-switch-title' }, t('settings.schedule')),
-                h('span', { key: 'h', className: 'kb-switch-hint' }, t('settings.scheduleHint')),
-              ]),
-            ]),
-            draft.enabled === true
-              ? h('div', { key: 'fields', className: 'kb-schedule' }, [
-                  h('div', { key: 'row1', className: 'kb-grid2' }, [
-                    h(
-                      Field,
-                      { key: 'marker', label: t('settings.scheduleMarker') },
-                      h('input', {
-                        className: 'kb-input',
-                        value: draft.marker,
-                        placeholder: t('settings.scheduleMarkerPlaceholder'),
-                        maxLength: 40,
-                        onChange: (event) => editSchedule({ marker: event.target.value }),
-                      }),
-                    ),
-                    h(
-                      Field,
-                      { key: 'when', label: t('settings.scheduleWhen') },
-                      h(
-                        'select',
-                        {
-                          className: 'kb-select',
-                          value: draft.whenMissing,
-                          onChange: (event) => editSchedule({ whenMissing: event.target.value }),
-                        },
-                        ['ask', 'idle', 'asap'].map((option) =>
-                          h('option', { key: option, value: option }, t(`settings.scheduleWhen.${option}`)),
-                        ),
-                      ),
-                    ),
-                  ]),
-                  h('div', { key: 'row2', className: 'kb-grid2' }, [
-                    h(
-                      Field,
-                      { key: 'digest', label: t('settings.digestTime') },
-                      h('input', {
-                        className: 'kb-input',
-                        value: draft.digestTime,
-                        type: 'time',
-                        onChange: (event) => editSchedule({ digestTime: event.target.value }),
-                      }),
-                      h('span', { key: 'h', className: 'kb-schedule-off' }, t('settings.digestTimeHint')),
-                    ),
-                  ]),
-                  h(
-                    Field,
-                    { key: 'busy', label: t('settings.scheduleBusy') },
+          h('div', { key: 'schedule', className: 'kb-reflux kb-fold' }, [
+            /* Collapsed by default: the protocol is optional configuration, so the
+               panel keeps one headline row and only unfolds on demand. */
+            h(
+              'button',
+              {
+                key: 'head',
+                type: 'button',
+                className: 'kb-fold-head',
+                'aria-expanded': scheduleOpen === true ? 'true' : 'false',
+                onClick: () => setScheduleOpen((open) => open !== true),
+              },
+              [
+                h('span', { key: 't', className: 'kb-fold-title' }, t('settings.schedule')),
+                h('span', { key: 's', className: 'kb-fold-summary' }, scheduleSummary()),
+                h('span', { key: 'c', className: 'kb-fold-chevron', 'aria-hidden': true }),
+              ],
+            ),
+            scheduleOpen === true
+              ? h('div', { key: 'body', className: 'kb-fold-body' }, [
+                  h('label', { key: 'sw', className: 'kb-switch' }, [
                     h('input', {
-                      className: 'kb-input',
-                      value: draft.busyHours,
-                      placeholder: t('settings.scheduleBusyPlaceholder'),
-                      maxLength: 120,
-                      onChange: (event) => editSchedule({ busyHours: event.target.value }),
+                      type: 'checkbox',
+                      className: 'kb-switch-input',
+                      checked: draft.enabled === true,
+                      onChange: (event) => editSchedule({ enabled: event.target.checked }),
                     }),
-                    h('span', { key: 'h', className: 'kb-schedule-off' }, t('settings.scheduleBusyHint')),
-                  ),
-                  h(
-                    Field,
-                    { key: 'note', label: t('settings.scheduleNote') },
-                    h('textarea', {
-                      className: 'kb-textarea',
-                      value: draft.note,
-                      placeholder: t('settings.scheduleNotePlaceholder'),
-                      maxLength: 500,
-                      onChange: (event) => editSchedule({ note: event.target.value }),
-                    }),
-                  ),
+                    h('span', { key: 'track', className: 'kb-switch-track', 'aria-hidden': true }, [
+                      h('span', { key: 'thumb', className: 'kb-switch-thumb' }),
+                    ]),
+                    h('span', { key: 'text', className: 'kb-switch-text' }, [
+                      h('span', { key: 'h', className: 'kb-switch-hint' }, t('settings.scheduleHint')),
+                    ]),
+                  ]),
+                  draft.enabled === true
+                    ? h('div', { key: 'fields', className: 'kb-schedule' }, [
+                        h('div', { key: 'row1', className: 'kb-grid2' }, [
+                          h(
+                            Field,
+                            { key: 'marker', label: t('settings.scheduleMarker') },
+                            h('input', {
+                              className: 'kb-input',
+                              value: draft.marker,
+                              placeholder: t('settings.scheduleMarkerPlaceholder'),
+                              maxLength: 40,
+                              onChange: (event) => editSchedule({ marker: event.target.value }),
+                            }),
+                          ),
+                          h(
+                            Field,
+                            { key: 'when', label: t('settings.scheduleWhen') },
+                            h(
+                              'select',
+                              {
+                                className: 'kb-select',
+                                value: draft.whenMissing,
+                                onChange: (event) => editSchedule({ whenMissing: event.target.value }),
+                              },
+                              ['ask', 'idle', 'asap'].map((option) =>
+                                h('option', { key: option, value: option }, t(`settings.scheduleWhen.${option}`)),
+                              ),
+                            ),
+                          ),
+                        ]),
+                        h('div', { key: 'row2', className: 'kb-grid2' }, [
+                          h(
+                            Field,
+                            { key: 'digest', label: t('settings.digestTime') },
+                            h('input', {
+                              className: 'kb-input',
+                              value: draft.digestTime,
+                              type: 'time',
+                              onChange: (event) => editSchedule({ digestTime: event.target.value }),
+                            }),
+                            h('span', { key: 'h', className: 'kb-schedule-off' }, t('settings.digestTimeHint')),
+                          ),
+                        ]),
+                        h(
+                          Field,
+                          { key: 'busy', label: t('settings.scheduleBusy') },
+                          h('input', {
+                            className: 'kb-input',
+                            value: draft.busyHours,
+                            placeholder: t('settings.scheduleBusyPlaceholder'),
+                            maxLength: 120,
+                            onChange: (event) => editSchedule({ busyHours: event.target.value }),
+                          }),
+                          h('span', { key: 'h', className: 'kb-schedule-off' }, t('settings.scheduleBusyHint')),
+                        ),
+                        h(
+                          Field,
+                          { key: 'note', label: t('settings.scheduleNote') },
+                          h('textarea', {
+                            className: 'kb-textarea',
+                            value: draft.note,
+                            placeholder: t('settings.scheduleNotePlaceholder'),
+                            maxLength: 500,
+                            onChange: (event) => editSchedule({ note: event.target.value }),
+                          }),
+                        ),
+                      ])
+                    : null,
+                  /* Rendered outside the enabled-only block: switching the rule off
+                     must still be saveable, otherwise the draft can never be cleared. */
+                  h('div', { key: 'actions', className: 'kb-schedule-actions' }, [
+                    scheduleDraft !== null
+                      ? h(Button, { key: 'reset', onClick: () => setScheduleDraft(null) }, t('editor.cancel'))
+                      : null,
+                    h(
+                      Button,
+                      { key: 'save', primary: true, onClick: saveSchedule, disabled: scheduleBusy === true },
+                      scheduleBusy === true ? t('settings.saving') : t('settings.save'),
+                    ),
+                    schedule.enabled === true && scheduleDraft === null
+                      ? null
+                      : h('span', { key: 'h', className: 'kb-schedule-off' }, t('settings.scheduleSaveHint')),
+                  ]),
                 ])
               : null,
-            /* Rendered outside the conditional block: switching the rule off
-               must still be saveable, otherwise the draft can never be cleared. */
-            h('div', { key: 'actions', className: 'kb-schedule-actions' }, [
-              scheduleDraft !== null
-                ? h(Button, { key: 'reset', onClick: () => setScheduleDraft(null) }, t('editor.cancel'))
-                : null,
-              h(
-                Button,
-                { key: 'save', primary: true, onClick: saveSchedule, disabled: scheduleBusy === true },
-                scheduleBusy === true ? t('settings.saving') : t('settings.save'),
-              ),
-              schedule.enabled === true && scheduleDraft === null
-                ? null
-                : h('span', { key: 'h', className: 'kb-schedule-off' }, t('settings.scheduleSaveHint')),
-            ]),
           ]),
           h('div', { key: 'reflux', className: 'kb-reflux' }, [
             h('div', { key: 'text', className: 'kb-switch-text' }, [
