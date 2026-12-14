@@ -1,6 +1,6 @@
 {
   "name": "@night-ended-dawn-not-broken/dsh-knowledge-base",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "description": "Manually curated knowledge base: the agent consults it before web search and treats its content as authoritative.",
   "type": "module",
   "license": "MIT",
@@ -34,7 +34,7 @@
   ],
   "dsh": {
     "engines": {
-      "dsh": ">=0.2.1-rc.2 <0.3.0"
+      "dsh": ">=0.2.1-rc.2 <0.4.0"
     },
     "bundle": {
       "patch": "./cordis.patch.yml"

@@ -6,7 +6,7 @@
 
 ## 安装
 
-要求 DeepSeek Harness `>=0.2.1-rc.2 <0.3.0`，Node.js 20+。
+要求 DeepSeek Harness `>=0.2.1-rc.2 <0.4.0`，Node.js 20+。已在 `0.3.0-rc.1` 上核对过本插件用到的 Host 接口（`tools.register`、`systemPrompt.section`、`webServer.register`、`session/event`、`tools/pre-execute`、`tools/post-execute`）与 Client 侧（`ctx.slots`、`ctx.locale`、React 19 模块表），签名均未变化。
 
 从 npm 安装：
 
