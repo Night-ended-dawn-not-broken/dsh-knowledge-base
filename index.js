@@ -343,6 +343,32 @@ async function readBody(request) {
   return data
 }
 
+/**
+ * Route admission under DSH 0.3+.
+ *
+ * The Web server switched to session-cookie authentication (`dsh-auth-*`,
+ * HttpOnly + SameSite=Strict) and defaults every route to `required`. The
+ * Settings page is same-origin and carries the cookie, but the scheduled
+ * digest and local scripts call the API from a shell with only the plugin
+ * header — they would be answered 401 before `route()` ever runs.
+ *
+ * Requests carrying the plugin header are therefore admitted as `anonymous`
+ * here and still pass the checks inside `route()` (POST, header token, and
+ * same-host Origin when one is sent). Everything else keeps the server's
+ * normal login requirement, so the 401 behaviour is unchanged for browsers
+ * without a session.
+ */
+function pluginAuth(request) {
+  try {
+    const headers = request?.headers ?? {}
+    const raw = typeof headers.get === 'function' ? headers.get(PLUGIN_HEADER) : headers[PLUGIN_HEADER]
+    const value = Array.isArray(raw) ? raw[0] : raw
+    return PLUGIN_TOKENS.has(value) ? 'anonymous' : 'required'
+  } catch {
+    return 'required'
+  }
+}
+
 /** One local JSON route: method, plugin-header, origin, then the handler. */
 function route(ctx, handler) {
   return async (request, response) => {
@@ -927,6 +953,7 @@ export function apply(ctx) {
   ctx.effect(
     () =>
       ctx.webServer.register({
+        auth: pluginAuth,
         kind: 'exact',
         path: `${PREFIX}/status`,
         handler: route(ctx, async (request, response) => {
@@ -948,6 +975,7 @@ export function apply(ctx) {
   ctx.effect(
     () =>
       ctx.webServer.register({
+        auth: pluginAuth,
         kind: 'exact',
         path: `${PREFIX}/unlock`,
         handler: route(ctx, async (request, response) => {
@@ -978,6 +1006,7 @@ export function apply(ctx) {
   ctx.effect(
     () =>
       ctx.webServer.register({
+        auth: pluginAuth,
         kind: 'exact',
         path: `${PREFIX}/lock`,
         handler: route(ctx, async (request, response) => {
@@ -991,6 +1020,7 @@ export function apply(ctx) {
   ctx.effect(
     () =>
       ctx.webServer.register({
+        auth: pluginAuth,
         kind: 'exact',
         path: `${PREFIX}/passphrase`,
         handler: route(ctx, async (request, response) => {
@@ -1022,6 +1052,7 @@ export function apply(ctx) {
   ctx.effect(
     () =>
       ctx.webServer.register({
+        auth: pluginAuth,
         kind: 'exact',
         path: `${PREFIX}/list`,
         handler: route(ctx, async (request, response) => {
@@ -1082,6 +1113,7 @@ export function apply(ctx) {
   ctx.effect(
     () =>
       ctx.webServer.register({
+        auth: pluginAuth,
         kind: 'exact',
         path: `${PREFIX}/vlibs`,
         handler: route(ctx, async (request, response) => {
@@ -1134,6 +1166,7 @@ export function apply(ctx) {
     ctx.effect(
       () =>
         ctx.webServer.register({
+          auth: pluginAuth,
           kind: 'exact',
           path: `${PREFIX}${path}`,
           handler: route(ctx, async (request, response) => {
@@ -1149,6 +1182,7 @@ export function apply(ctx) {
   ctx.effect(
     () =>
       ctx.webServer.register({
+        auth: pluginAuth,
         kind: 'exact',
         path: `${PREFIX}/get`,
         handler: route(ctx, async (request, response) => {
@@ -1165,6 +1199,7 @@ export function apply(ctx) {
   ctx.effect(
     () =>
       ctx.webServer.register({
+        auth: pluginAuth,
         kind: 'exact',
         path: `${PREFIX}/save`,
         handler: route(ctx, async (request, response) => {
@@ -1183,6 +1218,7 @@ export function apply(ctx) {
   ctx.effect(
     () =>
       ctx.webServer.register({
+        auth: pluginAuth,
         kind: 'exact',
         path: `${PREFIX}/delete`,
         handler: route(ctx, async (request, response) => {
@@ -1199,6 +1235,7 @@ export function apply(ctx) {
   ctx.effect(
     () =>
       ctx.webServer.register({
+        auth: pluginAuth,
         kind: 'exact',
         path: `${PREFIX}/settings`,
         handler: route(ctx, async (request, response) => {
@@ -1214,6 +1251,7 @@ export function apply(ctx) {
   ctx.effect(
     () =>
       ctx.webServer.register({
+        auth: pluginAuth,
         kind: 'exact',
         path: `${PREFIX}/confirm`,
         handler: route(ctx, async (request, response) => {
@@ -1232,6 +1270,7 @@ export function apply(ctx) {
   ctx.effect(
     () =>
       ctx.webServer.register({
+        auth: pluginAuth,
         kind: 'exact',
         path: `${PREFIX}/buffer`,
         handler: route(ctx, async (request, response) => {
@@ -1258,6 +1297,7 @@ export function apply(ctx) {
   ctx.effect(
     () =>
       ctx.webServer.register({
+        auth: pluginAuth,
         kind: 'exact',
         path: `${PREFIX}/buffer/clear`,
         handler: route(ctx, async (request, response) => {
@@ -1276,6 +1316,7 @@ export function apply(ctx) {
   ctx.effect(
     () =>
       ctx.webServer.register({
+        auth: pluginAuth,
         kind: 'exact',
         path: `${PREFIX}/pending`,
         handler: route(ctx, async (request, response) => {

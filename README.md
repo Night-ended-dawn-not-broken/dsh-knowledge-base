@@ -8,6 +8,8 @@
 
 要求 DeepSeek Harness `>=0.2.1-rc.2 <0.4.0`，Node.js 20+。已在 `0.3.0-rc.1` 上核对过本插件用到的 Host 接口（`tools.register`、`systemPrompt.section`、`webServer.register`、`session/event`、`tools/pre-execute`、`tools/post-execute`）与 Client 侧（`ctx.slots`、`ctx.locale`、React 19 模块表），签名均未变化。
 
+0.3 起 Web 服务默认要求会话 Cookie（`dsh-auth-*`）。插件的 20 条本地路由带 `auth` 策略：请求带 `x-dsh-plugin: knowledge-base` 时按匿名放行，交给 `route()` 原有的 POST / 头 / 同主机 Origin 校验；没带这个头的请求仍走 Harness 的登录态。因此设置页和命令行/定时任务（读 `endpoint.json` 后直接 POST）都能用。
+
 从 npm 安装：
 
 ```sh

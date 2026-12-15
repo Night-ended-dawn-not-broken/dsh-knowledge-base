@@ -153,6 +153,49 @@ assert(
 )
 assert(sections.length === 1 && sections[0].name === 'knowledge-base', 'prompt section registered')
 assert(routes.size === 20, 'twenty routes registered')
+
+/* --- DSH 0.3+ adds session-cookie auth; the plugin header keeps shell callers working --- */
+for (const route of routes.values()) {
+  assert(typeof route.auth === 'function', `route ${route.path} declares an auth policy`)
+  assert(
+    route.auth({ headers: { 'x-dsh-plugin': 'knowledge-base' } }) === 'anonymous',
+    `route ${route.path} admits the plugin header without a browser session`,
+  )
+  assert(
+    route.auth({ headers: { 'x-dsh-plugin': 'wrong' } }) === 'required',
+    `route ${route.path} keeps the server login required for a wrong header`,
+  )
+  assert(
+    route.auth({ headers: new Headers({ 'x-dsh-plugin': 'knowledge-base' }) }) === 'anonymous',
+    `route ${route.path} reads a Headers object too`,
+  )
+}
+assert(
+  routes.get('/api/knowledge-base/status').auth({ headers: {} }) === 'required',
+  'a request without the plugin header still requires the server login',
+)
+{
+  const route = routes.get('/api/knowledge-base/status')
+  let status = 0
+  const request = {
+    method: 'POST',
+    headers: { 'x-dsh-plugin': 'knowledge-base', origin: 'http://evil.example' },
+    async *[Symbol.asyncIterator]() {
+      yield Buffer.from('{}')
+    },
+  }
+  const response = {
+    writableEnded: false,
+    writeHead(code) {
+      status = code
+    },
+    end() {
+      response.writableEnded = true
+    },
+  }
+  await route.handler(request, response)
+  assert(status === 403, 'a foreign Origin is still refused by the handler after anonymous admission')
+}
 assert(listeners.has('tools/pre-execute'), 'pre-execute listener registered')
 assert(listeners.has('tools/post-execute'), 'post-execute listener registered')
 assert(listeners.has('session/event'), 'turn-end buffer listener registered')
