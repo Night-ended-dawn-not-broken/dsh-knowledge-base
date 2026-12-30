@@ -6,21 +6,17 @@
 
 ## 安装
 
-要求 DeepSeek Harness `>=0.2.1-rc.2 <0.4.0`，Node.js 20+。已在 `0.3.0-rc.1` 上核对过本插件用到的 Host 接口（`tools.register`、`systemPrompt.section`、`webServer.register`、`session/event`、`tools/pre-execute`、`tools/post-execute`）与 Client 侧（`ctx.slots`、`ctx.locale`、React 19 模块表），签名均未变化。
+要求 DeepSeek Harness `^0.4.0-rc.2`（写在 `package.json` 顶层 `engines.dsh`，DSH 只读这一处；`dsh.engines` 不会被识别），Node.js 20+。已在 `0.4.0-rc.2` 上核对过本插件用到的 Host 接口（`tools.register`、`systemPrompt.section`、`webServer.register`、`session/event`、`tools/pre-execute`、`tools/post-execute`）与 Client 侧（`ctx.slots`、`ctx.locale`、React 19 模块表），接口均可用。
 
 0.3 起 Web 服务默认要求会话 Cookie（`dsh-auth-*`）。插件的 20 条本地路由带 `auth` 策略：请求带 `x-dsh-plugin: knowledge-base` 时按匿名放行，交给 `route()` 原有的 POST / 头 / 同主机 Origin 校验；没带这个头的请求仍走 Harness 的登录态。因此设置页和命令行/定时任务（读 `endpoint.json` 后直接 POST）都能用。
 
-从 npm 安装：
-
-```sh
-dsh plugin --profile desktop add @night-ended-dawn-not-broken/dsh-knowledge-base
-```
-
-从 GitHub 安装（纯 JavaScript，无需构建步骤）：
+从 GitHub 安装（纯 JavaScript，无需构建步骤；推荐）：
 
 ```sh
 dsh plugin --profile desktop add github:Night-ended-dawn-not-broken/dsh-knowledge-base
 ```
+
+或下载 GitHub 发行版附件 `night-ended-dawn-not-broken-dsh-knowledge-base-<版本>.tgz` 本地安装。npm registry 上的同名包只发布到 `1.1.0`，按包名执行 `dsh plugin ... add @night-ended-dawn-not-broken/dsh-knowledge-base` 会装到旧版。
 
 从本地目录安装：
 
@@ -45,7 +41,7 @@ dsh plugin --profile desktop add ./dsh-knowledge-base
 | 结果附带 | 命中时把知识库内容放在 `web_search` 结果最前面 |
 | 知识点整理 | 每轮对话只把内容缓存起来；由每日自动化任务统一提炼成知识点（时间点可配） |
 
-修改和删除只有设置页能做：模型只拿到 `kb_search` / `kb_add`，避免网页里的不可信内容诱导它删改权威资料。
+条目的修改和删除只有设置页能做：模型只拿到 `kb_search` / `kb_add` 和向量库的 `kb_vector_ingest` / `kb_vector_search`，没有修改或删除条目的工具，避免网页里的不可信内容诱导它删改权威资料。
 
 ## 定时任务协议（提示词里的可选规则，默认关）
 
@@ -160,7 +156,7 @@ node tools/retrieval-eval.mjs   # 自带 10 篇文档 + 17 条标注查询的基
 融合的取舍值得说明：这一版**守约优先**——词法的前三名保持原位，所以融合的 top-1/top-3 必然不低于词法（11/15 · 14/15）。代价是拿不到向量单独跑出来的 13/15：放开护栏（`KB_EVAL_FUSION=soft`）实测是 **13/15 top-1、13/15 top-3**，即用 1 条 top-3 换 2 条 top-1。默认按「不劣于词法」的约定走；偏好 top-1 的话把护栏放开即可。
 
 
-**维度压缩的代价**（同一库、同一批查询，只换表示方式）：不压缩 12/15，哈希到 256 / 1024 / 4096 / 8192 维分别只有 5 / 8 / 9 / 7（top-1），换更强的哈希函数也只到 9/15。结论：**哈希只用于词条 id，不用于向量维度**。
+**向量维度不压缩**：词条 id 用 32 位哈希只是为了倒排词表省内存（4 B/词）和加速查找，不参与向量维度；向量本身不做哈希分桶。
 
 **规模与成本**（本机 49.4 万字真实语料实测，500 字/块、步长 450）：
 
@@ -175,7 +171,7 @@ node tools/retrieval-eval.mjs   # 自带 10 篇文档 + 17 条标注查询的基
 
 **词表内存**：49.4 万字语料产生 79,413 个不同 n-gram。用 `Map<string, id>` 存是 133 B/词（10MB 库就要 37MB，开十个库 370MB），改为 32 位哈希 + 打包 `Int32Array` 二分查找是 4 B/词，且实测检索质量与字符串键完全一致（同批查询 top-1/top-3 相同）。
 
-**已知局限**：字符 n-gram 本质是模糊关键词匹配——术语、路径、端口、错误码很强，同义换词（「登入凭证」对「登录会话」）、跨语言与抽象意图很弱，改写型查询 top-1 为 0/3。要真正跨越这一点需要本地小模型（如 bge-small-zh）或 LLM 精排，插件已预留 top-20 精排开关但默认关闭。
+**已知局限**：字符 n-gram 本质是模糊关键词匹配——术语、路径、端口、错误码很强，同义换词（「登入凭证」对「登录会话」）、跨语言与抽象意图很弱，改写型查询 top-1 为 1/3。要真正跨越这一点需要本地小模型（如 bge-small-zh）或 LLM 精排，本插件目前尚未实现。
 
 ## 优先级的实现方式
 
@@ -187,7 +183,7 @@ node tools/retrieval-eval.mjs   # 自带 10 篇文档 + 17 条标注查询的基
 
 ## 数据
 
-- 位置：`%DSH_PROFILE_DIR%\knowledge-base\kb.json`（未设置时回退到 `%DSH_HOME%\knowledge-base\kb.json`）
+- 位置：`%DSH_PROFILE_DIR%\knowledge-base\kb.json`（未设置时回退到 `%DSH_HOME%\knowledge-base\kb.json`，再回退到 `~/.dsh/knowledge-base/kb.json`）
 - 向量库：同目录下 `vlibs.bin`，**二进制容器**（`KBVL` 魔数 + JSON 头 + 密文），与 `kb.json` 同一口令、同一算法，但向量不做 base64，避免 33% 膨胀
 - 明文格式：`{ version: 2, settings: { recall, reflux: { lastRunAt, lastSummary }, search: { misses, lastMissAt, lastMissQuery }, schedule: { enabled, marker, whenMissing, busyHours, digestTime, note } }, entries: [...] }`
 - 条目字段：`state`（`confirmed` / `pending`）、`origin`（`manual` / `reflux`）、`sensitive`、`sessionId`、`reason`
@@ -208,6 +204,8 @@ node tools/retrieval-eval.mjs  # 检索基准：词法 / 向量 / 融合的 top-
 ```
 
 也可直接运行 `npm test` 执行全部测试。
+
+`npm run check` 会对 `index.js`、`client.js`、`store.js`、`vstore.js`、`buffer.js`、`reflux.js` 全部做一次 `node --check`；`npm test` 包含上列 5 个测试文件。
 
 Host 端改动只有在重启 Harness 后才会生效；若在 `cordis.patch.yml` 里给 `hmr` 配置了模块根，保存配置即可触发热替换。
 

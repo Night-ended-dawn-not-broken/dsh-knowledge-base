@@ -1,6 +1,6 @@
 {
   "name": "@night-ended-dawn-not-broken/dsh-knowledge-base",
-  "version": "1.2.4",
+  "version": "1.2.5",
   "description": "Manually curated knowledge base: the agent consults it before web search and treats its content as authoritative.",
   "type": "module",
   "license": "MIT",
@@ -33,9 +33,6 @@
     "tools/*.mjs"
   ],
   "dsh": {
-    "engines": {
-      "dsh": ">=0.2.1-rc.2 <0.4.0"
-    },
     "bundle": {
       "patch": "./cordis.patch.yml"
     },
@@ -45,11 +42,12 @@
     }
   },
   "scripts": {
-    "test": "node test/store.test.mjs && node test/reflux.test.mjs && node test/buffer.test.mjs && node test/host.test.mjs",
-    "check": "node --check index.js && node --check client.js && node --check store.js && node --check buffer.js && node --check reflux.js"
+    "test": "node test/store.test.mjs && node test/reflux.test.mjs && node test/buffer.test.mjs && node test/host.test.mjs && node test/vstore.test.mjs",
+    "check": "node --check index.js && node --check client.js && node --check store.js && node --check vstore.js && node --check buffer.js && node --check reflux.js"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=20",
+    "dsh": "^0.4.0-rc.2"
   },
   "repository": {
     "type": "git",
